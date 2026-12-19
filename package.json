@@ -1,6 +1,6 @@
 {
   "name": "snippy",
-  "version": "0.50.0",
+  "version": "1.0.0",
   "description": "A free, playful desktop video editor",
   "main": "main.js",
   "scripts": {

@@ -58,6 +58,8 @@ jobs:
             npx cap sync android
             cd android
             chmod +x gradlew
+            # The log is public, so don't echo these lines: they contain the signing key and its password
+            set +x
             if [ -n "$KEYSTORE" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
               echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/snippy.keystore"
               ./gradlew assembleRelease --no-daemon --stacktrace \
@@ -71,6 +73,7 @@ jobs:
               ./gradlew assembleDebug --no-daemon --stacktrace
               apk=app/build/outputs/apk/debug/app-debug.apk
             fi
+            set -x
             mkdir -p "$GITHUB_WORKSPACE/out"
             cp "$apk" "$GITHUB_WORKSPACE/out/Snippy-$version.apk"
             echo "apk=out/Snippy-$version.apk" >> "$GITHUB_OUTPUT"

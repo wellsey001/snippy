@@ -444,12 +444,21 @@ $('#homeAutoCut').addEventListener('click', () => Sheets.autocut(true));
   });
 }());
 
+$('#homeSettings').addEventListener('click', () => {
+  openSheet('Settings', (body) => {
+    const box = h('input', { type: 'checkbox', role: 'switch' });
+    try { box.checked = localStorage.getItem('snippy.opening') !== 'false'; } catch { box.checked = true; }
+    box.addEventListener('change', () => { try { localStorage.setItem('snippy.opening', String(box.checked)); } catch { /* not kept */ } });
+    body.append(h('label', { class: 'switch-row' }, h('span', null, 'Opening animation', h('small', null, 'Plays when you open Snippy')), box));
+  });
+});
+
 (async function start() {
   hydrateIcons();
   const t0 = performance.now();
   await renderHome();
   $('#home').hidden = false;
-  const wait = Math.max(0, 1800 - (performance.now() - t0));
+  const wait = document.documentElement.classList.contains('no-splash') ? 0 : Math.max(0, 1800 - (performance.now() - t0));
   setTimeout(() => { $('#splash').classList.add('gone'); setTimeout(() => $('#splash').remove(), 400); }, wait);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }());

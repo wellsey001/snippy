@@ -9,6 +9,7 @@
 </head>
 <body>
   <!-- Opening animation (the same as the desktop app's) -->
+  <script>try { if (localStorage.getItem('snippy.opening') === 'false') document.documentElement.classList.add('no-splash'); } catch (e) { /* plays */ }</script>
   <div id="splash" class="splash">
     <div class="splash-glow"></div>
     <div class="splash-logo"><svg viewBox="0 0 1024 1024" aria-hidden="true">
@@ -91,7 +92,8 @@
         </g>
         <circle cx="480" cy="515" r="24" fill="#E36BE4"/>
       </svg><span>Snippy</span></div>
-      <span id="version" class="version"></span>
+      <span class="head-end"><span id="version" class="version"></span>
+        <button id="homeSettings" class="icon-btn" aria-label="Settings"><i data-icon="settings"></i></button></span>
     </header>
     <div class="home-scroll">
       <div class="hero">

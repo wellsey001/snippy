@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SnippySavePlugin.class);
+        registerPlugin(SharedInPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

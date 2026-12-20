@@ -55,7 +55,7 @@ if (fs.existsSync(stylesFile)) {
 // The gallery-saving plugin, registered by Snippy's main activity.
 const javaDir = path.join(main, 'java', 'com', 'wellsey001', 'snippy');
 fs.mkdirSync(javaDir, { recursive: true });
-for (const f of ['MainActivity.java', 'SnippySavePlugin.java']) fs.copyFileSync(path.join(here, 'native', f), path.join(javaDir, f));
+for (const f of fs.readdirSync(path.join(here, 'native'))) fs.copyFileSync(path.join(here, 'native', f), path.join(javaDir, f));
 
 // Permissions and settings.
 const manFile = path.join(main, 'AndroidManifest.xml');
@@ -64,6 +64,19 @@ if (!man.includes('WRITE_EXTERNAL_STORAGE')) man = man.replace(/(\s*)<applicatio
 if (!man.includes('largeHeap')) man = man.replace('<application', '<application\n        android:largeHeap="true"');
 // The editor is laid out for holding the phone upright.
 man = man.replace(/(<activity[^>]*?)(\s*android:name="\.?MainActivity")/, (m, a, b) => (m.includes('screenOrientation') ? m : `${a}\n            android:screenOrientation="portrait"${b}`));
+// The link with Knock-Off (backups, look, crash reports), and photos and videos shared from other apps.
+if (!man.includes('.Suite"')) {
+  man = man.replace('</application>', `    <provider android:name="com.wellsey001.snippy.Suite" android:authorities="com.wellsey001.snippy.suite" android:exported="true" android:initOrder="1000" />\n    </application>`);
+  man = man.replace(/(\s*)<application/, '$1<queries>\n        <package android:name="com.wellsey.knockoff" />\n    </queries>$1<application');
+  const takes = (action) => `
+            <intent-filter>
+                <action android:name="android.intent.action.${action}" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />\n                <data android:mimeType="video/*" />
+            </intent-filter>`;
+  must(/<\/intent-filter>/.test(man), 'find the main activity in the manifest');
+  man = man.replace('</intent-filter>', '</intent-filter>' + takes('SEND') + takes('SEND_MULTIPLE'));
+}
 fs.writeFileSync(manFile, man);
 
 // Version, from the main package.json (0.49.0 → versionCode 4900).

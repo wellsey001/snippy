@@ -154,6 +154,31 @@ async function newProjectFlow(aspect) {
   await openProject(p);
 }
 
+// Photos and clips shared from Glimpse or any other app: straight into a new video.
+async function takeShared() {
+  const S = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SharedIn;
+  if (!S) return;
+  const { files } = await S.take();
+  if (!files || !files.length) return;
+  const got = [];
+  for (const f of files) {
+    try {
+      const r = await fetch(window.Capacitor.convertFileSrc(f.path));
+      if (r.ok) got.push(new File([await r.blob()], f.name, { type: f.type, lastModified: Date.now() }));
+    } catch { /* that one couldn't be read */ }
+  }
+  S.done().catch(() => {});
+  if (!got.length) { toast('Those files couldn\u2019t be opened'); return; }
+  const ms = (await importFiles(got)).filter((m) => m.kind !== 'audio');
+  if (!ms.length) return;
+  const wide = ms[0].width > ms[0].height;
+  const p = newProject(wide ? '16:9' : '9:16');
+  p.clips = ms.map(clipFor);
+  p.media = ms.map((m) => m.id);
+  await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: ms[0].thumb, data: p });
+  await openProject(p);
+}
+
 // ---------- home
 async function renderHome() {
   $('#version').textContent = `v${APP_VERSION}`;
@@ -460,5 +485,7 @@ $('#homeSettings').addEventListener('click', () => {
   $('#home').hidden = false;
   const wait = document.documentElement.classList.contains('no-splash') ? 0 : Math.max(0, 1800 - (performance.now() - t0));
   setTimeout(() => { $('#splash').classList.add('gone'); setTimeout(() => $('#splash').remove(), 400); }, wait);
+  const shared = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SharedIn;
+  if (shared) shared.addListener('files', () => { takeShared().catch((e) => toast(e.message || 'Those files couldn\u2019t be opened')); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }());

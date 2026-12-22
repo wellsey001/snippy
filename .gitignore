@@ -18,3 +18,4 @@ mobile/android/
 mobile/www/capacitor.js
 *.keystore
 *.jks
+src/__test.html

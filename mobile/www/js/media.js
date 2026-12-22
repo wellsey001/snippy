@@ -81,7 +81,13 @@ const Media = (() => {
       v.muted = true; v.playsInline = true; v.preload = 'auto';
       v.src = u;
       await once(v, 'loadedmetadata');
-      m.duration = v.duration; m.width = v.videoWidth; m.height = v.videoHeight;
+      // Videos filmed in the app don't say how long they are until they've been read to the end.
+      if (!Number.isFinite(v.duration)) {
+        const d = await Demux.open(file).catch(() => null);
+        if (d) m.duration = d.samples.reduce((e, s) => Math.max(e, s.pts + s.dur), 0);
+        else { v.currentTime = 1e7; await once(v, 'seeked', 20000).catch(() => {}); m.duration = Number.isFinite(v.duration) ? v.duration : v.currentTime; }
+      } else m.duration = v.duration;
+      m.width = v.videoWidth; m.height = v.videoHeight;
       if (v.readyState < 2) await once(v, 'loadeddata').catch(() => {});
       await seekTo(v, Math.min(0.15, m.duration / 2)).catch(() => {});
       m.thumb = snap(v);

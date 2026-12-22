@@ -56,6 +56,16 @@ public class KeepAwakePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Filming a wide video: the screen turns sideways with the phone, then back to upright. */
+    @PluginMethod
+    public void turn(PluginCall call) {
+        boolean wide = Boolean.TRUE.equals(call.getBoolean("wide", false));
+        getActivity().runOnUiThread(() -> getActivity().setRequestedOrientation(wide
+            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        call.resolve();
+    }
+
     /** Did the job end while Snippy wasn't on screen? Then the page says so with a notification. */
     @PluginMethod
     public void visible(PluginCall call) {

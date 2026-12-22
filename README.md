@@ -46,6 +46,8 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 
 - **Fix the sound**: one tap evens out the voices, cleans background noise and turns the music down while people talk (also on Windows, under Project, Sound)
 - **Versions**: go back to an earlier copy of a project. On Windows a copy is kept at each save (Project, Earlier versions)
+- **Plan and film**: a storyboard of scenes, a camera with your script scrolling on screen (teleprompter), several takes per scene to compare, and one tap to put the best ones together
+- **Templates**: the same six ready-made styles as on Windows, cut to your music
 - **Cut the pauses**, **freeze frame**, every caption in one list with find and replace, and guides showing what TikTok, Reels, Shorts or WhatsApp buttons will cover
 
 **You need:** Android 8 or newer with an up-to-date "Android System WebView" (it updates from the Play Store).

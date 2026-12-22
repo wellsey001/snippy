@@ -96,7 +96,7 @@ function setMuteClips(on) {
 // Every file a project needs.
 function mediaIn(p) {
   const ids = [...p.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...p.audio.map((a) => a.mediaId), ...(p.overlays || []).map((o) => o.mediaId),
-    ...(p.autoPicks || []), p.autoSong, p.autoPartId];
+    ...(p.autoPicks || []), p.autoSong, p.autoPartId, ...(p.board ? p.board.scenes.flatMap((s) => s.takes) : [])];
   return [...new Set(ids)].filter((id) => id && Media.get(id));
 }
 
@@ -322,6 +322,7 @@ const Toolbar = {
     if (!s || !it) {
       bar.append(
         tool('plus', 'Add clips', addClips),
+        tool('film', 'Film', () => Film.sheet()),
         tool('music', 'Music', () => Sheets.music()),
         tool('wand', 'Auto edit', autoEdit, 'hot'),
         tool('shuffle', 'Shuffle', () => Order.shuffle()),
@@ -335,6 +336,8 @@ const Toolbar = {
         tool('sparkle', 'Effects', () => Sheets.effects(null)),
         tool('filter', 'Filters', () => Sheets.filters(null)),
         tool('wand', 'AutoCut', () => Sheets.autocut()),
+        tool('tpl', 'Templates', () => Sheets.templates()),
+        tool('board', 'Storyboard', () => Board.open()),
         tool('canvas', 'Format', () => Sheets.format()),
         tool('history', 'Versions', () => Versions.sheet()),
       );
@@ -611,6 +614,7 @@ $('#edExport').addEventListener('click', () => Sheets.exportSheet());
 $('#edAspect').addEventListener('click', () => Sheets.format());
 $('#edName').addEventListener('click', () => Sheets.rename());
 $('#homeAutoCut').addEventListener('click', () => Sheets.autocut(true));
+$('#homeBoard').addEventListener('click', newBoard);
 
 // The phone's back button: close what's open, then go home, then leave.
 (function backButton() {
@@ -619,6 +623,7 @@ $('#homeAutoCut').addEventListener('click', () => Sheets.autocut(true));
   AppPlugin.addListener('backButton', () => {
     if (!$('#busy').hidden) return;
     if (Voice.box) return;
+    if (Film.on) { if (Film.leave) Film.leave(); return; }
     if (!$('#sheet').hidden) { closeSheet(); return; }
     if (App.sel) { select(null); return; }
     if (!$('#editor').hidden) { goHome(); return; }

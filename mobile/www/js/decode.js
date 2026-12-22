@@ -56,7 +56,8 @@ const Demux = (() => {
     }
     if (e.type === 'vp09') {
       const d = get('vpcC');
-      return d && { codec: `vp09.${String(d[4]).padStart(2, '0')}.${String(d[5]).padStart(2, '0')}.${String(d[6] >> 4).padStart(2, '0')}`, width, height };
+      // Clips filmed in the app don't give a level: a high one is asked for.
+      return d && { codec: `vp09.${String(d[4]).padStart(2, '0')}.${String(d[5] || 51).padStart(2, '0')}.${String((d[6] >> 4) || 8).padStart(2, '0')}`, width, height };
     }
     return null;
   }

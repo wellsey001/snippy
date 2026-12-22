@@ -170,6 +170,7 @@ async function takeShared() {
   S.done().catch(() => {});
   if (!got.length) { toast('Those files couldn\u2019t be opened'); return; }
   const ms = (await importFiles(got)).filter((m) => m.kind !== 'audio');
+  if (got.length > ms.length) toast(`${got.length - ms.length} of ${got.length} couldn\u2019t be opened, so they\u2019re left out`, 5000);
   if (!ms.length) return;
   // Sent with "AutoCut, please" ('Member Berries): straight into AutoCut, ready for a song.
   if (autocut) {

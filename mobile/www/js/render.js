@@ -76,9 +76,9 @@ class Renderer {
 
   // Players not needed now let go of their video, so the phone's few hardware decoders are free
   // for the ones on screen and coming up.
-  release(keepEls, now = performance.now()) {
+  release(keepEls, now = performance.now(), force = false) {
     for (const s of this.pool) {
-      if (keepEls.includes(s.el) || !s.mediaId || now - s.used < 1000) continue;
+      if (keepEls.includes(s.el) || !s.mediaId || (!force && now - s.used < 1000)) continue;
       s.el.pause();
       s.el.removeAttribute('src');
       s.el.load();
@@ -92,20 +92,32 @@ class Renderer {
     const out = [];
     for (const s of this.pool) {
       if (!s.mediaId || s.el.readyState >= 2 || now - (s.since || now) < 3000) continue;
-      const old = s.el;
-      old.pause(); old.removeAttribute('src'); old.load(); old.remove();
-      const el = document.createElement('video');
-      el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
-      el.setAttribute('playsinline', '');
-      el.muted = this.muted;
-      this.box.append(el);
-      s.el = el;
-      s.since = now;
-      const id = s.mediaId;
-      Media.url(id).then((u) => { if (s.mediaId === id && s.el === el) { el.src = u; el.load(); } });
+      this.renew(s, now);
       out.push(s);
     }
     return out;
+  }
+
+  // A fresh player in place of the one showing el (for a stuck one). Gives back the new element.
+  renewEl(el) {
+    const s = this.pool.find((x) => x.el === el);
+    if (!s) return el;
+    this.renew(s);
+    return s.el;
+  }
+
+  renew(s, now = performance.now()) {
+    const old = s.el;
+    old.pause(); old.removeAttribute('src'); old.load(); old.remove();
+    const el = document.createElement('video');
+    el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+    el.setAttribute('playsinline', '');
+    el.muted = this.muted;
+    this.box.append(el);
+    s.el = el;
+    s.since = now;
+    const id = s.mediaId;
+    Media.url(id).then((u) => { if (s.mediaId === id && s.el === el) { el.src = u; el.load(); } });
   }
 
   // Where a picture of size sw×sh sits in the frame, with the clip's zoom, position and turn.

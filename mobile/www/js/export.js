@@ -88,7 +88,11 @@ const Exporter = {
     const bitrate = Math.round(W * H * fps * bpp);
     Busy.show('Exporting', 'Getting ready…');
     App.player.pause();
-    const R = new Renderer(W, H, { muted: true });
+    // The preview's players let go of their videos, so the export has the phone's decoders to itself.
+    if (App.player.renderer) App.player.renderer.release([], performance.now(), true);
+    // hold: a clip that can't be read shows the last good picture rather than black.
+    const R = new Renderer(W, H, { muted: true, hold: true });
+    this.bad = new Set(); // videos that wouldn't give a picture: not waited for again
     let venc = null; let aenc = null;
     const t0 = performance.now();
     try {
@@ -149,12 +153,14 @@ const Exporter = {
       const saved = await Saver.save(blob, name);
       Busy.hide();
       this.done(saved, blob, name);
+      if (this.bad.size) toast(`${this.bad.size === 1 ? 'One video' : `${this.bad.size} videos`} couldn\u2019t be read by the phone, so the picture before stays up there.`, 6000);
     } catch (err) {
       R.destroy();
       Busy.hide();
       if (err && err.message === 'cancelled') toast('Export stopped');
       else { console.error(err); toast(`Export didn’t finish: ${err && err.message ? err.message : err}`, 6000); }
     } finally {
+      if (App.player) App.player.changed();
       try { if (venc && venc.state !== 'closed') venc.close(); } catch { /* closed */ }
       try { if (aenc && aenc.state !== 'closed') aenc.close(); } catch { /* closed */ }
     }
@@ -173,14 +179,21 @@ const Exporter = {
     for (const x of on) {
       const m = Media.get(x.clip.mediaId);
       if (!m || m.kind !== 'video') { if (m && m.kind === 'image') await this.imageReady(R, m); continue; }
-      const el = R.elementFor(x.clip, keep);
+      if (this.bad.has(m.id)) continue;
+      let el = R.elementFor(x.clip, keep);
       used.push(el);
-      await this.frameAt(el, x.src, x.clip.speed || 1, fps);
+      if (await this.frameAt(el, x.src, x.clip.speed || 1, fps)) continue;
+      // No picture in time: the player may be stuck (out of decoders). One more go with a fresh one,
+      // then the video is given up on, so one bad clip can't stall the whole export.
+      const fresh = R.renewEl(el);
+      used.splice(used.indexOf(el), 1, fresh);
+      el = fresh;
+      if (!(await this.frameAt(el, x.src, x.clip.speed || 1, fps))) { this.bad.add(m.id); console.warn('Export: gave up on', m.name); }
     }
     // The next clip waits, ready at its first frame.
     if (next) {
       const m = Media.get(next.clip.mediaId);
-      if (m && m.kind === 'video') {
+      if (m && m.kind === 'video' && !this.bad.has(m.id)) {
         const el = R.elementFor(next.clip, keep);
         if (!used.includes(el)) {
           used.push(el);
@@ -190,6 +203,7 @@ const Exporter = {
       }
     }
     R.pausedAll(used);
+    R.release(used, performance.now(), true);
   },
 
   async imageReady(R, m) {
@@ -208,9 +222,10 @@ const Exporter = {
       }
     }
     const shown = () => (el.requestVideoFrameCallback ? el._mt : el.currentTime);
-    if (el.readyState < 1) await Media.once(el, 'loadedmetadata').catch(() => {});
-    const half = (0.5 / fps) * speed;
     const deadline = performance.now() + 8000;
+    if (el.readyState < 1) await Media.once(el, 'loadedmetadata', 8000).catch(() => {});
+    if (el.readyState < 1) return false;
+    const half = (0.5 / fps) * speed;
     let seeks = 0;
     for (;;) {
       const cur = el.currentTime;
@@ -230,12 +245,12 @@ const Exporter = {
         if (mt > src + 2 * half) el._rate = Math.max(0.2 * speed, el._rate * 0.85);
         else el._rate = Math.min(speed, el._rate * 1.02);
         if (Math.abs(el.playbackRate - el._rate) > 0.01) el.playbackRate = el._rate;
-        return;
+        return true;
       }
       // Waiting for the video: it may play a little faster again.
       el._rate = Math.min(speed, el._rate * 1.05);
       if (Math.abs(el.playbackRate - el._rate) > 0.01) el.playbackRate = el._rate;
-      if (performance.now() > deadline) return;
+      if (performance.now() > deadline) return false;
       await new Promise((r) => (el.requestVideoFrameCallback ? el.requestVideoFrameCallback(() => r()) : setTimeout(r, 8)));
     }
   },

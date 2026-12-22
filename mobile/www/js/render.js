@@ -3,7 +3,10 @@
 // always looks exactly like the preview.
 
 class Renderer {
-  constructor(W, H, { muted = false } = {}) {
+  // hold (the preview): while the next video is still opening, its last good picture stays up instead of black.
+  constructor(W, H, { muted = false, hold = false } = {}) {
+    this.hold = hold ? document.createElement('canvas') : null;
+    this.held = false;
     this.W = W; this.H = H;
     this.canvas = document.createElement('canvas');
     this.canvas.width = W; this.canvas.height = H;
@@ -23,6 +26,7 @@ class Renderer {
     this.W = W; this.H = H;
     this.canvas.width = W; this.canvas.height = H;
     this.layer.width = W; this.layer.height = H;
+    this.held = false;
   }
 
   destroy() {
@@ -46,7 +50,7 @@ class Renderer {
     if (s) { s.used = performance.now(); return s.el; }
     const busy = new Set(keep);
     s = this.pool.filter((x) => !busy.has(x.clipId)).sort((a, b) => (a.mediaId === clip.mediaId ? -1 : b.mediaId === clip.mediaId ? 1 : a.used - b.used))[0];
-    if (!s && this.pool.length < 4) {
+    if (!s && this.pool.length < Renderer.MAX_PLAYERS) {
       const el = document.createElement('video');
       el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
       el.setAttribute('playsinline', '');
@@ -58,6 +62,8 @@ class Renderer {
     if (!s) s = this.pool.sort((a, b) => a.used - b.used)[0];
     if (s.mediaId !== clip.mediaId) {
       s.mediaId = clip.mediaId;
+      s.since = performance.now();
+      s.el.pause();
       Media.url(clip.mediaId).then((u) => { if (s.mediaId === clip.mediaId) { s.el.src = u; s.el.load(); } });
     }
     s.clipId = clip.id;
@@ -66,6 +72,40 @@ class Renderer {
   }
   pausedAll(except = []) {
     for (const s of this.pool) if (!except.includes(s.el) && !s.el.paused) s.el.pause();
+  }
+
+  // Players not needed now let go of their video, so the phone's few hardware decoders are free
+  // for the ones on screen and coming up.
+  release(keepEls, now = performance.now()) {
+    for (const s of this.pool) {
+      if (keepEls.includes(s.el) || !s.mediaId || now - s.used < 1000) continue;
+      s.el.pause();
+      s.el.removeAttribute('src');
+      s.el.load();
+      s.mediaId = null; s.clipId = null;
+    }
+  }
+
+  // A player that hasn't shown a picture a few seconds after being given its video is stuck (out of
+  // decoders): it's swapped for a fresh one. Gives back the swapped entries.
+  unstick(now = performance.now()) {
+    const out = [];
+    for (const s of this.pool) {
+      if (!s.mediaId || s.el.readyState >= 2 || now - (s.since || now) < 3000) continue;
+      const old = s.el;
+      old.pause(); old.removeAttribute('src'); old.load(); old.remove();
+      const el = document.createElement('video');
+      el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
+      el.setAttribute('playsinline', '');
+      el.muted = this.muted;
+      this.box.append(el);
+      s.el = el;
+      s.since = now;
+      const id = s.mediaId;
+      Media.url(id).then((u) => { if (s.mediaId === id && s.el === el) { el.src = u; el.load(); } });
+      out.push(s);
+    }
+    return out;
   }
 
   // Where a picture of size sw×sh sits in the frame, with the clip's zoom, position and turn.
@@ -168,8 +208,16 @@ class Renderer {
     ctx.fillRect(0, 0, W, H);
     const starts = clipStarts(p);
     const on = clipsAt(p, t, starts);
-    if (on.length === 2) this.transition(p, on[0], on[1], t);
-    else if (on.length === 1) this.drawClip(ctx, p, on[0].clip, on[0].u);
+    let drawn = true;
+    if (on.length === 2) drawn = this.transition(p, on[0], on[1], t);
+    else if (on.length === 1) drawn = this.drawClip(ctx, p, on[0].clip, on[0].u);
+    if (this.hold && on.length) {
+      if (drawn) {
+        if (this.hold.width !== W || this.hold.height !== H) { this.hold.width = W; this.hold.height = H; }
+        this.hold.getContext('2d').drawImage(this.canvas, 0, 0);
+        this.held = true;
+      } else if (this.held) ctx.drawImage(this.hold, 0, 0, W, H);
+    }
     // Effects on the timeline, over everything underneath.
     const passes = p.effects.filter((e) => t >= e.start && t < e.start + e.dur && SnippyFx.isNew(e.effect))
       .map((e) => fxPass(p, e.effect, e.k, t - e.start, e.dur, e.start));
@@ -201,8 +249,9 @@ class Renderer {
     const q = clamp((t - b.start) / ov, 0, 1);
     const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2; // ease in and out
     const type = b.clip.transitionType;
-    const A = (tr) => this.drawClip(ctx, p, a.clip, a.u, tr);
-    const B = (tr) => this.drawClip(ctx, p, b.clip, b.u, tr);
+    let ok = true;
+    const A = (tr) => { ok = this.drawClip(ctx, p, a.clip, a.u, tr) && ok; };
+    const B = (tr) => { ok = this.drawClip(ctx, p, b.clip, b.u, tr) && ok; };
     if (type === 'dip' || type === 'flash') {
       if (q < 0.5) A(); else B();
       ctx.fillStyle = type === 'dip' ? '#000' : '#fff';
@@ -222,8 +271,10 @@ class Renderer {
     } else {
       A(); B({ alpha: e });
     }
+    return ok;
   }
 }
+Renderer.MAX_PLAYERS = 3;
 
 // One effect pass for the GL runner: with the beat pulse worked out from the music on the timeline.
 function fxPass(p, id, k, t, dur, start) {

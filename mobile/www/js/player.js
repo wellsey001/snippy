@@ -25,7 +25,7 @@ class Player {
     const short = Math.min(720, Math.round(Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1)));
     const { W, H } = frameSize(p.aspect, clamp(short, 360, 540));
     if (!this.renderer) {
-      this.renderer = new Renderer(W, H);
+      this.renderer = new Renderer(W, H, { hold: true });
       this.renderer.canvas.className = 'preview-canvas';
       this.host.append(this.renderer.canvas);
     } else this.renderer.resize(W, H);
@@ -65,13 +65,15 @@ class Player {
     const starts = clipStarts(p);
     const on = clipsAt(p, t, starts);
     const out = on.map((x) => ({ ...x }));
-    // The next clip gets its video ready a moment before it starts.
+    // The next clip gets its video ready a moment before it starts (videos only: photos need no player).
     const lastOn = on[on.length - 1];
     if (lastOn && lastOn.i + 1 < p.clips.length) {
       const ni = lastOn.i + 1;
-      if (starts[ni] - t < 1.2) { const c = p.clips[ni]; out.push({ i: ni, clip: c, start: starts[ni], u: 0, src: c.in, upcoming: true }); }
+      const c = p.clips[ni];
+      const m = Media.get(c.mediaId);
+      if (starts[ni] - t < 2 && m && m.kind === 'video') out.push({ i: ni, clip: c, start: starts[ni], u: 0, src: c.in, upcoming: true });
     }
-    return out;
+    return out.slice(0, Renderer.MAX_PLAYERS);
   }
 
   setTime(el, src) {
@@ -129,6 +131,8 @@ class Player {
       }
     }
     R.pausedAll(used);
+    R.release(used);
+    for (const el of [...this.pending.keys()]) if (!R.pool.some((s) => s.el === el && s.mediaId)) this.pending.delete(el);
     // Music and sounds.
     const live = new Set();
     for (const a of p.audio) {
@@ -198,6 +202,8 @@ class Player {
     }
     // Videos still loading: keep putting them where they should be until they're ready.
     else if (this.renderer.pool.some((s) => s.el.src && s.el.readyState < 2)) this.syncElements(false, false);
+    // Stuck players are swapped for fresh ones, then put back where they should be.
+    if (this.renderer.unstick().length) this.syncElements(this.playing, true);
     if (this.dirty) {
       this.dirty = false;
       this.renderer.frame(this.p, this.t, { hideText: this.hideText });

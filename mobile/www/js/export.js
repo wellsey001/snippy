@@ -118,6 +118,9 @@ const Exporter = {
     // hold: a clip that can't be read shows the last good picture rather than black.
     const R = new Renderer(W, H, { muted: true, hold: true });
     this.bad = new Set(); // videos and photos that wouldn't give a picture: not waited for again
+    this.played = new Set(); // videos that can't be read straight from the file, so they're played
+    this.infos = new Map();
+    this.noDirect = 0;
     this.small = new Set(); // videos exported from their small preview copy
     this.at = null; // what's being worked on: { k, t, clip, m, stage }
     this.skipWait = null;
@@ -131,6 +134,8 @@ const Exporter = {
     }, 1000);
     let venc = null; let aenc = null;
     const t0 = performance.now();
+    Log.add(`export: ${W}x${H} ${fps} fps ${quality}, ${total.toFixed(1)} s, ${p.clips.length} clips`);
+    Log.job('An export', 'at the start');
     try {
       const vcfg = await this.pickVideoConfig(W, H, fps, bitrate);
       if (!vcfg) throw new Error(`This phone can’t encode ${H}p video. Try 720p.`);
@@ -175,6 +180,7 @@ const Exporter = {
         frame.close();
         this.at.stage = 'encoder';
         while (venc.encodeQueueSize > 3) { if (Busy.cancelled) throw new Error('cancelled'); await sleep(2); }
+        if (k % 60 === 0) Log.job('An export', `${Math.round((100 * k) / N)}%, on ${this.at.m ? this.at.m.name : 'a frame'}`);
         if (k % 5 === 0) {
           const done = (k + 1) / N;
           const el = (performance.now() - t0) / 1000;
@@ -186,9 +192,11 @@ const Exporter = {
       if (failed) throw failed;
       R.destroy();
       Busy.update(1, 'Saving…');
+      Log.add(`export: pictures done in ${((performance.now() - t0) / 1000).toFixed(1)} s, ${this.played.size} played, ${this.bad.size} unreadable`);
       const blob = mux.finish();
       const name = `${(p.name || 'Snippy').replace(/[^\w\- ]+/g, '').trim() || 'Snippy'} ${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.mp4`;
       const saved = await Saver.save(blob, name);
+      Log.add(`export: saved ${(blob.size / 1e6).toFixed(1)} MB after ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       Busy.hide();
       if (p.problemMedia) { delete p.problemMedia; changed(); }
       this.done(saved, blob, name);
@@ -202,9 +210,10 @@ const Exporter = {
         this.showing = null;
         if (sh) this.highlight(p, sh); else toast('Export stopped');
       }
-      else { console.error(err); toast(`Export didn’t finish: ${err && err.message ? err.message : err}`, 6000); }
+      else { console.error('export:', err); toast(`Export didn’t finish: ${err && err.message ? err.message : err}`, 6000); }
     } finally {
       clearInterval(watch);
+      Log.job(null);
       this.hideStuck();
       this.at = null;
       if (App.player) App.player.changed();
@@ -233,6 +242,7 @@ const Exporter = {
       const sp = x.over ? 1 : clamp(speedAt(x.clip, x.u), 0.0625, 16);
       if (this.at) Object.assign(this.at, { clip: x.clip, m, stage: m && m.kind === 'image' ? 'photo' : 'video' });
       if (!m || this.bad.has(m.id)) continue;
+      if (m.kind === 'video' && await this.direct(R, x, m)) continue;
       if (m.kind !== 'video') { if (m.kind === 'image' && !(await this.imageReady(R, m))) this.bad.add(m.id); continue; }
       let el = R.elementFor(x.clip, keep);
       used.push(el);
@@ -256,10 +266,11 @@ const Exporter = {
       console.warn('Export: gave up on', m.name);
       this.hideStuck();
     }
+    for (const [id, d] of R.direct) if (!keep.includes(id)) { d.src.close(); R.direct.delete(id); }
     // The next clip waits, ready at its first frame.
     if (next) {
       const m = Media.get(next.clip.mediaId);
-      if (m && m.kind === 'video' && !this.bad.has(m.id)) {
+      if (m && m.kind === 'video' && !this.bad.has(m.id) && this.played.has(m.id)) {
         const el = R.elementFor(next.clip, keep);
         if (!used.includes(el)) {
           used.push(el);
@@ -270,6 +281,34 @@ const Exporter = {
     }
     R.pausedAll(used);
     R.release(used, performance.now(), true);
+  },
+
+  // Gets the clip's picture straight from its file. False when that isn't possible (it's played instead).
+  async direct(R, x, m) {
+    if (this.played.has(m.id) || this.noDirect >= 3) { this.played.add(m.id); return false; }
+    let d = R.direct.get(x.clip.id);
+    try {
+      if (!d) {
+        const src = await FrameSource.open(m, this.infos);
+        if (!src) { this.played.add(m.id); Log.add('export: playing', m.name, '(can\u2019t be read directly)'); return false; }
+        d = { src, pic: null };
+        R.direct.set(x.clip.id, d);
+      }
+      const f = await d.src.at(Math.min(x.src, m.duration), () => Busy.cancelled || this.bad.has(m.id));
+      if (!f) return true;
+      if (d.src.info.turn) {
+        if (!d.cv) { d.cv = document.createElement('canvas'); d.cv.width = d.src.w; d.cv.height = d.src.h; d.g = d.cv.getContext('2d', { alpha: false }); }
+        d.src.draw(d.g, f, 0, 0, d.src.w, d.src.h);
+        d.pic = d.cv;
+      } else d.pic = f;
+      return true;
+    } catch (e) {
+      Log.add('export: reading', m.name, 'failed, playing it instead:', e);
+      if (d) { d.src.close(); R.direct.delete(x.clip.id); }
+      this.played.add(m.id);
+      this.noDirect++; // three files failing means this phone's decoder isn't up to it: no more waiting
+      return false;
+    }
   },
 
   // True once the photo is ready to draw; false if it can't be opened (then it's not waited for again).
@@ -306,6 +345,7 @@ const Exporter = {
       return;
     }
     const what = m.kind === 'image' ? 'photo' : 'video';
+    Log.add(`export: stuck for 10 s on ${what} ${m.name}, frame ${a.k}, ${a.stage}`);
     box.append(
       h('div', { class: 'stuck-row' },
         h('span', { class: 'stuck-thumb', style: { backgroundImage: m.thumb ? `url(${m.thumb})` : 'none' } }),

@@ -100,6 +100,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   grabFrame: (filePath, t) => ipcRenderer.invoke('frame:grab', filePath, t),
   appVersion: () => ipcRenderer.invoke('app:version'),
+  reportNote: (text) => ipcRenderer.invoke('report:note', text),
+  saveReport: (project) => ipcRenderer.invoke('report:save', project),
   updateState: () => ipcRenderer.invoke('update:state'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),

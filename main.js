@@ -20,6 +20,9 @@ const soundPack = require('./sound-pack');
 const tracker = require('./tracker');
 const { kfExpr, kfMax, hasMotion, migrateMotion } = require('./src/keyframes');
 const crypto = require('crypto');
+const report = require('./report');
+
+report.start(app, ipcMain);
 
 // Packaged builds keep the binaries outside the asar archive.
 const unpacked = (p) => p.replace('app.asar', 'app.asar.unpacked');
@@ -181,6 +184,20 @@ function setupUpdates() {
 }
 
 ipcMain.handle('app:version', () => app.getVersion());
+ipcMain.handle('report:note', (_e, text) => { report.add(String(text).slice(0, 1500)); });
+ipcMain.handle('report:save', async (_e, project) => {
+  let graphics = '';
+  try { graphics = (await app.getGPUInfo('basic')).gpuDevice.map((g) => `${g.vendorString || g.vendorId} ${g.deviceString || g.deviceId}${g.active ? ' (in use)' : ''}`).join(', '); } catch { /* unknown */ }
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save the problem report',
+    defaultPath: path.join(app.getPath('desktop'), `Snippy problem report ${new Date().toISOString().slice(0, 10)}.txt`),
+    filters: [{ name: 'Text file', extensions: ['txt'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, report.text(app, { graphics, project }));
+  shell.showItemInFolder(r.filePath);
+  return r.filePath;
+});
 ipcMain.handle('update:state', () => updateState);
 ipcMain.handle('update:check', async () => {
   if (!autoUpdater || !app.isPackaged) return { state: 'off' };

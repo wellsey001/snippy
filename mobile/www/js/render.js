@@ -9,6 +9,7 @@ class Renderer {
     this.light = light;
     this.useLight = new Set(); // files whose original wouldn't open here (the export uses their small copy)
     this.max = Renderer.MAX_PLAYERS;
+    this.direct = new Map(); // clip id → pictures read straight from its file (exports)
     this.hold = hold ? document.createElement('canvas') : null;
     this.held = false;
     this.W = W; this.H = H;
@@ -34,6 +35,8 @@ class Renderer {
   }
 
   destroy() {
+    for (const d of this.direct.values()) d.src.close();
+    this.direct.clear();
     for (const s of this.pool) { s.el.pause(); s.el.removeAttribute('src'); s.el.load(); s.el.remove(); }
     this.pool = [];
   }
@@ -141,6 +144,8 @@ class Renderer {
       const img = this.image(m);
       return img.complete && img.naturalWidth ? { el: img, w: img.naturalWidth, h: img.naturalHeight } : null;
     }
+    const d = this.direct.get(c.id);
+    if (d && d.pic) return { el: d.pic, w: d.src.w, h: d.src.h };
     const s = this.pool.find((x) => x.clipId === c.id);
     if (!s || s.el.readyState < 2 || !s.el.videoWidth) return null;
     return { el: s.el, w: s.el.videoWidth, h: s.el.videoHeight };

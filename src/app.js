@@ -5251,6 +5251,20 @@ if (window.api.appVersion) {
   window.api.onUpdateStatus((s) => { updateStatus = s; showUpdateBar(); renderHomeVersion(); if (!state.selected) renderInspector(); });
 }
 
+// "Report a problem": the window's own errors go in the diary, and a summary of the project goes in the report.
+if (window.api.reportNote) {
+  const note = (t) => { window.api.reportNote(t).catch(() => {}); };
+  window.addEventListener('error', (e) => { if (e.message) note(`window error ${e.message} ${(e.filename || '').split('/').pop()}:${e.lineno}`); });
+  window.addEventListener('unhandledrejection', (e) => note(`window error ${e.reason && e.reason.stack ? e.reason.stack.split('\n').slice(0, 3).join(' ') : e.reason}`));
+}
+async function reportProblem() {
+  const out = [`Project: ${state.aspect}, ${totalDuration().toFixed(1)} s, ${state.clips.length} clips, ${state.audio.length} sounds, ${state.overlays.length} overlays`];
+  for (const m of state.media) out.push(`  ${m.kind || ''} "${m.name}" ${m.width || ''}x${m.height || ''} ${(m.duration || 0).toFixed(1)} s ${m.codec || m.videoCodec || ''}`);
+  try {
+    if (await window.api.saveReport(out.join('\n'))) toast('Report saved. It has file names and errors, but none of your videos or photos.');
+  } catch (err) { toast(`Couldn't save the report: ${cleanError(err)}`); }
+}
+
 function aboutSection() {
   return section('Snippy',
     kv('Version', appVersion || '—'),
@@ -5259,7 +5273,8 @@ function aboutSection() {
       h('button', { class: 'btn', onClick: async () => { updateStatus = await window.api.checkForUpdates(); renderInspector(); } }, 'Check for updates')),
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn', onClick: () => startTour() }, 'Show the welcome tour'),
-      h('button', { class: 'btn', title: 'Checks FFmpeg, folders, internet access and downloads', onClick: runCheckup }, 'Run a check-up')));
+      h('button', { class: 'btn', title: 'Checks FFmpeg, folders, internet access and downloads', onClick: runCheckup }, 'Run a check-up'),
+      h('button', { class: 'btn', title: 'Saves a text file saying what went wrong, to pass on', onClick: reportProblem }, 'Report a problem')));
 }
 
 // Measures every clip's loudness and sets volumes so they all sit at the same level.

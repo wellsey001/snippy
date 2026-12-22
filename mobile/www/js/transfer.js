@@ -27,7 +27,7 @@ const Transfer = {
     } catch (e) { if (e.message !== 'cancelled') toast(`Couldn\u2019t pack it: ${e.message}`, 5000); } finally { Busy.hide(); }
   },
 
-  async give(blob, name) {
+  async give(blob, name, title = 'Send to your PC') {
     const FS = nativePlugin('Filesystem');
     const Share = nativePlugin('Share');
     if (!FS || !Share) {
@@ -53,7 +53,7 @@ const Transfer = {
     }
     const { uri } = await FS.getUri({ path, directory: 'CACHE' });
     Busy.hide();
-    try { await Share.share({ title: name, files: [uri], dialogTitle: 'Send to your PC' }); } catch { /* closed */ }
+    try { await Share.share({ title: name, files: [uri], dialogTitle: title }); } catch { /* closed */ }
   },
 
   async openFile(file) {

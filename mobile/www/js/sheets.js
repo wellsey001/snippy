@@ -358,7 +358,7 @@ const Sheets = {
       b.append(field('Resolution', chips([['720', '720p'], ['1080', '1080p (best)']], String(res), (v) => { res = Number(v); })),
         field('Frame rate', chips([['30', '30 fps'], ['60', '60 fps']], String(fps), (v) => { fps = Number(v); })),
         field('Quality', chips([['small', 'Smaller file'], ['standard', 'Standard'], ['high', 'Best']], quality, (v) => { quality = v; })),
-        h('p', { class: 'hint' }, `${fmt(videoLen(p))} long. Exporting plays the video through once, so it takes about that long. Keep Snippy open until it finishes.`),
+        h('p', { class: 'hint' }, `${fmt(videoLen(p))} long. Keep Snippy open until it finishes.`),
         h('button', { class: 'btn primary wide', onClick: () => { closeSheet(true); Exporter.run(p, { short: res, fps, quality }); } }, h('span', { html: icon('download') }), 'Export to my phone'));
     });
   },

@@ -46,6 +46,8 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 
 **You need:** Android 8 or newer with an up-to-date "Android System WebView" (it updates from the Play Store).
 
+**If something goes wrong:** Settings, then **Report a problem** (on Windows, the button is with the version number) makes a text file saying what happened and which file caused it. It never includes your videos, photos or sound, and nothing is sent unless you share it.
+
 ## Features
 
 <details>

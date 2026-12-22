@@ -628,12 +628,16 @@ $('#homeSettings').addEventListener('click', () => {
     lite.checked = Previews.on();
     lite.addEventListener('change', () => { try { localStorage.setItem('snippy.lightPreview', String(lite.checked)); } catch { /* not kept */ } Previews.start(); });
     body.append(h('label', { class: 'switch-row' }, h('span', null, 'Opening animation', h('small', null, 'Plays when you open Snippy')), box),
-      h('label', { class: 'switch-row' }, h('span', null, 'Smooth previews', h('small', null, 'Makes a small copy of big videos while you edit. Exports still use the full-quality originals.')), lite));
+      h('label', { class: 'switch-row' }, h('span', null, 'Smooth previews', h('small', null, 'Makes a small copy of big videos while you edit. Exports still use the full-quality originals.')), lite),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => Log.sheet() }, h('span', { html: icon('flag', 18) }), 'Report a problem')));
   });
 });
 
 (async function start() {
   hydrateIcons();
+  const cut = Log.unfinished();
+  Log.add(`started ${APP_VERSION}`);
+  if (cut) setTimeout(() => toast(`${cut.name} was cut short last time. If it keeps happening: Settings, Report a problem.`, 6000), 2600);
   const t0 = performance.now();
   await renderHome();
   $('#home').hidden = false;

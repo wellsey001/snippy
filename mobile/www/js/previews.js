@@ -117,12 +117,43 @@ const Previews = {
     if (n) el.textContent = `Smoothing the preview\u2026 ${n === 1 ? '' : `${n} videos, `}${Math.round(f * 100)}%`;
   },
 
-  // Plays the video through (as fast as it'll go) and records it small.
   async make(m, onProgress) {
     const [W, H] = smallSize(m.width, m.height, this.SHORT);
     const had = Media.hasSound(m.id);
     const sound = await Media.audioBuffer(m);
     if (!had) Media.dropSound(m.id);
+    const enc = await ClipEncoder.make(W, H, Math.round(W * H * 30 * 0.11), sound);
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d', { alpha: false });
+    // Straight from the file if it can be read that way: quicker, and every picture is there.
+    const src = await FrameSource.open(m).catch(() => null);
+    if (src) {
+      try {
+        const N = Math.max(1, Math.floor(m.duration * 30));
+        for (let k = 0; k < N; k++) {
+          while (this.waiting()) { if (!App.p || !this.on()) throw new Error('left'); await sleep(250); }
+          if (!App.p || !this.on()) throw new Error('left');
+          src.draw(g, await src.at(k / 30), 0, 0, W, H);
+          await enc.add(cv, k / 30);
+          if (k % 15 === 0) { onProgress(k / N); await sleep(0); }
+        }
+        await this.store(m, await enc.finish());
+        return;
+      } catch (e) { enc.close(); if (e.message === 'left') throw e; Log.add('small copy: reading', m.name, 'failed:', e); } finally { src.close(); }
+      return this.byPlaying(m, W, H, sound, onProgress);
+    }
+    enc.close();
+    return this.byPlaying(m, W, H, sound, onProgress);
+  },
+  async store(m, blob) {
+    await Store.putBlob(`${m.id}:pv`, blob);
+    m.pv = true;
+    await Store.putMedia(m);
+  },
+
+  // The other way: plays the video through (as fast as it'll go) and records it small.
+  async byPlaying(m, W, H, sound, onProgress) {
     const enc = await ClipEncoder.make(W, H, Math.round(W * H * 30 * 0.11), sound);
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
@@ -168,10 +199,7 @@ const Previews = {
       });
       if (failed) throw failed;
       if (last < m.duration - 1) throw new Error('ended early');
-      const blob = await enc.finish();
-      await Store.putBlob(`${m.id}:pv`, blob);
-      m.pv = true;
-      await Store.putMedia(m);
+      await this.store(m, await enc.finish());
     } finally {
       enc.close();
       v.pause(); v.removeAttribute('src'); v.load(); v.remove();
@@ -204,9 +232,9 @@ const Previews = {
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d', { alpha: false });
+    let src = await FrameSource.open(m).catch(() => null);
     try {
-      v.src = await Media.url(m.id);
-      await Media.once(v, 'loadeddata', 20000);
+      if (!src) { v.src = await Media.url(m.id); await Media.once(v, 'loadeddata', 20000); }
       // Going backwards means jumping for each picture, which is slow on long-GOP phone videos. So
       // it's done in half-second pieces: each played forwards into memory, then written in reverse.
       const FPS = 30;
@@ -218,6 +246,12 @@ const Previews = {
         const pics = [];
         for (let j = n - 1; j >= 0; j--) {
           const t = clamp(b - (k + j + 0.5) / FPS, 0, m.duration - 0.001);
+          if (src) {
+            const c = new OffscreenCanvas(W, H);
+            src.draw(c.getContext('2d', { alpha: false }), await src.at(t), 0, 0, W, H);
+            pics[j] = c.transferToImageBitmap();
+            continue;
+          }
           await Media.seekTo(v, t);
           pics[j] = await createImageBitmap(v, { resizeWidth: W, resizeHeight: H });
         }
@@ -230,6 +264,7 @@ const Previews = {
       await Store.putMedia(nm);
       return nm;
     } finally {
+      if (src) src.close();
       enc.close();
       v.removeAttribute('src'); v.load(); v.remove();
     }

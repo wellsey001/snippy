@@ -287,3 +287,5 @@ textarea.input:focus, input.input:focus { border-color: var(--accent); }
 .rec-level i { display: block; height: 100%; width: 0; background: #ef4444; }
 
 .section-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+.report { max-height: 42vh; overflow: auto; font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 12px; padding: 10px; user-select: text; -webkit-user-select: text; }

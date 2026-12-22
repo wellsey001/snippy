@@ -28,6 +28,13 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     if (preset.prompt != null) st.prompt = preset.prompt;
   }
   if (p) { const s = p.audio[0] && Media.get(p.audio[0].mediaId); if (s) st.song = s; }
+  // The button at the bottom and the tick at the top both make the video
+  const go = async () => {
+    if (!st.picks.length) { toast('Pick at least one clip'); return; }
+    if (!preset) try { localStorage.setItem('snippy.acPrompt', st.prompt); } catch { /* none */ }
+    closeSheet(true);
+    await AutoCut.make(st, p);
+  };
   openSheet('AutoCut', (b) => {
     const list = h('div', { class: 'pick-list' });
     const drawPicks = () => {
@@ -69,19 +76,15 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     ask.addEventListener('input', () => { st.prompt = ask.value; showAsk(); });
     showAsk();
     b.append(
+      preset ? h('p', { class: 'hint', style: { marginTop: '0' } }, `${preset.media.length} clips are in. Add a song if you like, then tap \u2713 or Make my video.`) : null,
       field('Clips', list),
       field('Music', songBtn),
       field('Style', chips(Object.keys(AC_STYLES).map((k) => [k, k]), st.style, (v) => { st.style = v; })),
       field('Length', chips([['song', 'Fit the song'], ['15', '15 s'], ['30', '30 s'], ['60', '1 min']], st.len, (v) => { st.len = v; })),
       field('What do you want? (optional)', ask, understood),
-      h('button', { class: 'btn primary wide', style: { marginTop: '10px' }, onClick: async () => {
-        if (!st.picks.length) { toast('Pick at least one clip'); return; }
-        if (!preset) try { localStorage.setItem('snippy.acPrompt', st.prompt); } catch { /* none */ }
-        closeSheet(true);
-        await AutoCut.make(st, p);
-      } }, h('span', { html: icon('wand') }), 'Make my video'),
+      h('button', { class: 'btn primary wide', style: { marginTop: '10px' }, onClick: go }, h('span', { html: icon('wand') }), 'Make my video'),
       p && p.clips.length ? h('p', { class: 'hint' }, 'This replaces what’s on your timeline. You can undo it.') : null);
-  }, { tall: true });
+  }, { tall: true, onDone: go });
 };
 
 const AutoCut = {

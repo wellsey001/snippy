@@ -2,7 +2,9 @@
 // The bottom sheets: every tool opens one.
 
 let sheetOnClose = null;
-function openSheet(title, build, { tall = false, onClose = null } = {}) {
+// Some sheets (AutoCut) make the tick mean "go", not just "close"
+let sheetOnDone = null;
+function openSheet(title, build, { tall = false, onClose = null, onDone = null } = {}) {
   closeSheet(true);
   $('#sheetTitle').textContent = title;
   const body = $('#sheetBody');
@@ -11,6 +13,8 @@ function openSheet(title, build, { tall = false, onClose = null } = {}) {
   $('#sheet').classList.toggle('tall', tall);
   $('#sheet').hidden = false;
   sheetOnClose = onClose;
+  sheetOnDone = onDone;
+  $('#sheetDone').setAttribute('aria-label', onDone ? 'Make it' : 'Done');
   // Anything left out (null or false) is simply skipped.
   body.append = (...kids) => Element.prototype.append.call(body, ...kids.filter((k) => k != null && k !== false));
   build(body);
@@ -21,11 +25,12 @@ function closeSheet(silent) {
   $('#sheet').hidden = true;
   const fn = sheetOnClose;
   sheetOnClose = null;
+  sheetOnDone = null;
   if (fn && !silent) fn();
   if (App.player) App.player.hideText = null;
   if (App.p) changed();
 }
-$('#sheetDone').addEventListener('click', () => closeSheet());
+$('#sheetDone').addEventListener('click', () => { if (sheetOnDone) sheetOnDone(); else closeSheet(); });
 $('#sheetScrim').addEventListener('click', () => closeSheet());
 
 // ---------- building blocks

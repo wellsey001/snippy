@@ -50,7 +50,8 @@ const CaptionsAI = {
         const audio = Media.mono(buf, 16000, c.in, c.out);
         if (audio.length < 1600) continue;
         const dur = audio.length / 16000;
-        const sp = c.speed || 1;
+        const sp = meanSpeed(c);
+        const when = (q) => timeAtSrc(c, c.in + q); // seconds of footage → seconds into the shot
         // Pass 1: sentences.
         const res = await asr(audio, { chunk_length_s: 30, stride_length_s: 5, return_timestamps: true, ...opts });
         const segs = cleanSegments(res.chunks && res.chunks.length ? res.chunks : [{ timestamp: [0, dur], text: res.text }], dur);
@@ -70,8 +71,8 @@ const CaptionsAI = {
           }
           const parts = words.length ? groupWords(words, 4) : splitSegment(seg, 4);
           for (const q of parts) {
-            const s = starts[i] + q.start / sp;
-            const e = Math.min(starts[i] + clipLen(c), starts[i] + q.end / sp);
+            const s = starts[i] + when(q.start);
+            const e = Math.min(starts[i] + clipLen(c), starts[i] + when(q.end));
             if (e - s < 0.1) continue;
             caps.push({ s, e, text: q.text, words: q.words ? q.words.map((w) => ({ text: w.text, s: (w.s - q.start) / sp, e: (w.e - q.start) / sp })) : undefined });
           }

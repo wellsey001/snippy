@@ -1751,6 +1751,7 @@ function renderTimeline() {
     el.style.width = `${Math.max(4, clipLen(c) * z)}px`;
     if (m.thumb) el.style.backgroundImage = `url("${m.thumb}")`;
     addKfMarks(el, c, z);
+    if (c.lock) el.append(h('span', { class: 'clip-lock', title: 'Locked: Shuffle, Sort and Auto edit leave this shot as it is' }, '🔒'));
     vt.append(el);
   });
   // A button on every cut: click it to pick a transition (CapCut-style). Cuts with one show it.
@@ -7568,6 +7569,7 @@ function clipEntries(c, t) {
   return [
     { title: m ? m.name : 'Clip' },
     c.compound ? { label: 'Split back into the original clips', onClick: () => uncombineClip(c) } : { label: 'Replace with another video or photo…', onClick: () => replaceMedia('clip', c) },
+    { label: c.lock ? 'Unlock this shot' : 'Lock this shot', onClick: () => lockShots([c], !c.lock) },
     { label: 'Split here', key: keyHint('split'), onClick: () => splitHere(t) },
     !still && m && m.hasAudio ? (linkedAudio(c) ? { label: 'Put the sound back in the clip', onClick: () => reattachAudio(c) } : { label: 'Detach the sound', onClick: () => detachAudio(c) }) : null,
     state.clips.indexOf(c) > 0 ? { label: c.transition > 0 ? 'Change the transition into this clip…' : 'Add a transition into this clip…', onClick: () => openTransitionPop(state.clips.indexOf(c)) } : null,
@@ -9326,6 +9328,12 @@ async function autoEdit() {
   if (ac.busy) return;
   closeSmart();
   pause();
+  // Shots you've locked stay exactly as they are: only the others are cut again.
+  const kept = state.clips.filter((c) => c.lock).length;
+  if (kept) {
+    if (await newMomentsForShots()) toast(`Kept your locked shot${kept === 1 ? '' : `s (${kept})`} and cut the rest again. Unlock them to start from scratch.`);
+    return;
+  }
   const visual = state.media.filter((m) => m.kind !== 'audio');
   if (!visual.length) { toast('Add your videos and photos first, then press Auto edit'); return; }
   const longest = (list) => list.filter(Boolean).sort((x, y) => y.duration - x.duration)[0] || null;
@@ -11295,7 +11303,7 @@ function drawTrackHeads() {
       let mb = lbl.querySelector('.mute-all');
       if (!mb) {
         mb = h('button', { class: 'mute-all', onClick: (e) => { e.stopPropagation(); muteAllVideos(!allVideosMuted()); } });
-        lbl.append(mb);
+        lbl.append(h('div', { class: 'video-btns' }, mb, ...orderButtons()));
       }
       const on = allVideosMuted();
       mb.classList.toggle('on', on);

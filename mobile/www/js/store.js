@@ -57,7 +57,7 @@ const Store = (() => {
       const ps = await this.projects();
       const used = new Set(ps.flatMap((p) => (p.data && p.data.media) || []));
       for (const m of await this.allMedia()) {
-        if (!used.has(m.id)) { await this.deleteMedia(m.id); await this.deleteBlob(m.id); }
+        if (!used.has(m.id)) { await this.deleteMedia(m.id); await this.deleteBlob(m.id); await this.deleteBlob(`${m.id}:pv`); }
       }
     },
   };

@@ -60,7 +60,7 @@ const Timeline = {
     const p = App.p;
     const pad = this.pad();
     const pps = this.pps;
-    const total = Math.max(videoLen(p), ...p.audio.map((a) => a.start + a.out - a.in), ...p.texts.map((x) => x.start + x.dur), ...p.effects.map((e) => e.start + e.dur), 1);
+    const total = Math.max(videoLen(p), ...p.audio.map((a) => a.start + a.out - a.in), ...p.texts.map((x) => x.start + x.dur), ...p.effects.map((e) => e.start + e.dur), ...(p.overlays || []).map((o) => o.start + overLen(o)), 1);
     this.inner.style.width = `${pad * 2 + total * pps + 70}px`;
     const sel = App.sel;
     // Ruler
@@ -90,10 +90,11 @@ const Timeline = {
       item.style.width = `${w}px`;
       const cv = item.querySelector('canvas');
       const m = Media.get(c.mediaId);
-      const ck = `${Math.round(w)}|${pps}|${c.in}|${c.speed}|${m && m.strip ? m.strip.length : 0}|${this.imgsLoaded || 0}`;
+      this.keyMarks(item, c, L);
+      const ck = `${Math.round(w)}|${pps}|${c.in}|${c.mediaId}|${c.ramp ? c.ramp.join() : c.speed}|${m && m.strip ? m.strip.length : 0}|${this.imgsLoaded || 0}`;
       if (cv.dataset.k !== ck) { cv.dataset.k = ck; cv.width = Math.min(4096, Math.round(w)); this.drawStrip(cv, c); }
       item.querySelector('.dur').textContent = fmt(L, true);
-      const badges = [(c.speed || 1) !== 1 ? `${Number(c.speed.toFixed(2))}×` : '', c.fx ? '✦' : '', c.look && c.look !== 'none' ? '◐' : '', (c.volume ?? 1) === 0 && m && m.kind === 'video' ? '🔇' : ''].filter(Boolean).join(' ');
+      const badges = [c.lock ? '🔒' : '', c.revOf ? '⏪' : '', hasRamp(c) ? '⚡' : (c.speed || 1) !== 1 ? `${Number(c.speed.toFixed(2))}×` : '', c.fx ? '✦' : '', c.look && c.look !== 'none' ? '◐' : '', (c.volume ?? 1) === 0 && m && m.kind === 'video' ? '🔇' : ''].filter(Boolean).join(' ');
       const bd = item.querySelector('.badge');
       bd.textContent = badges;
       bd.hidden = !badges;
@@ -130,13 +131,28 @@ const Timeline = {
     this.sweep(main);
     main.classList.toggle('has-sel', Boolean(sel && sel.kind === 'clip'));
     // Texts, sounds, effects
+    const overs = p.overlays || [];
     const rows = [
+      ...(overs.length ? [['over', 'row-over', overs, (x) => (x.emoji ? x.emoji : `▣ ${(Media.get(x.mediaId) || {}).name || 'Picture'}`), overLen, '', null]] : []),
       ['text', 'row-text', p.texts, (x) => x.text.replace(/\n/g, ' ') || 'Text', (x) => x.dur, '+ Add text', () => Sheets.addText()],
-      ['audio', 'row-audio', p.audio, (x) => `♪ ${(Media.get(x.mediaId) || {}).name || 'Sound'}`, (x) => x.out - x.in, '+ Add music', () => Sheets.music()],
+      ['audio', 'row-audio', p.audio, (x) => `${x.voice ? '🎙' : '♪'} ${(Media.get(x.mediaId) || {}).name || 'Sound'}`, (x) => x.out - x.in, '+ Add music', () => Sheets.music()],
       ['fx', 'row-fx', p.effects, (x) => `✦ ${(SnippyFx.byId[x.effect] || {}).name || 'Effect'}`, (x) => x.dur, '+ Add an effect', () => Sheets.effects(null)],
     ];
-    for (const [kind, cls, list, label, len, hint, add] of rows) {
+    if (!overs.length && this.rows['row-over']) { this.rows['row-over'].remove(); delete this.rows['row-over']; }
+    // Things at the same moment go on lines of their own; the timeline grows to fit (up to a point).
+    let top = 98;
+    const laid = rows.map(([kind, , list, , len]) => this.lanes(list, len));
+    const spare = 330 - rows.length * 36 - 98;
+    const extra = laid.reduce((n, l) => n + l.n - 1, 0);
+    const lh = extra ? clamp(spare / extra, 10, 24) : 24;
+    for (const [ri, [kind, cls, list, label, len, hint, add]] of rows.entries()) {
       const row = this.row(cls);
+      const lane = laid[ri];
+      const rh = kind === 'fx' ? 28 : 30;
+      const full = lane.n > 1 ? Math.round(rh * 0.8 + (lane.n - 1) * lh) : rh;
+      row.style.top = `${top}px`;
+      row.style.height = `${full}px`;
+      top += full + 6;
       for (const x of list) {
         const isSel = sel && sel.kind === kind && sel.id === x.id;
         const w = Math.max(10, len(x) * pps - 2);
@@ -145,6 +161,11 @@ const Timeline = {
         item.className = `item ${kind}${isSel ? ' selected' : ''}`;
         item.style.left = `${pad + x.start * pps + 1}px`;
         item.style.width = `${w}px`;
+        const li = lane.at.get(x.id) || 0;
+        item.style.top = lane.n > 1 ? `${(li * full) / lane.n}px` : '0px';
+        item.style.bottom = 'auto';
+        item.style.height = `${full / lane.n - (lane.n > 1 ? 2 : 0)}px`;
+        if (kind === 'over') this.keyMarks(item, x, len(x));
         item.querySelector('.label').textContent = label(x);
         let bt = item.querySelector('.beats');
         if (kind === 'audio' && x.beats) {
@@ -160,6 +181,33 @@ const Timeline = {
       if (!list.length) { const hn = this.keyed(row, 'hint', () => h('button', { class: 'row-hint', onClick: add }, hint)); hn.style.left = `${pad}px`; }
       this.sweep(row);
     }
+    const wrap = this.el.parentNode;
+    const tall = `${top + 8}px`;
+    if (wrap.style.height !== tall) wrap.style.height = tall;
+  },
+
+  // Which line each thing goes on, so nothing covers anything else.
+  lanes(list, len) {
+    const at = new Map(); const ends = [];
+    for (const x of [...list].sort((a, b) => a.start - b.start)) {
+      let k = ends.findIndex((e) => x.start >= e - 0.02);
+      if (k < 0) { k = ends.length; ends.push(0); }
+      ends[k] = x.start + len(x);
+      at.set(x.id, k);
+    }
+    return { n: Math.max(1, ends.length), at };
+  },
+
+  // Diamonds where its keyframes are.
+  keyMarks(item, x, L) {
+    const key = `${this.pps}|${(x.keys || []).map((k) => k.t).join()}`;
+    let box = item.querySelector('.kfs');
+    if (!x.keys || !x.keys.length) { if (box) box.remove(); return; }
+    if (!box) { box = h('div', { class: 'kfs' }); item.append(box); }
+    if (box.dataset.k === key) return;
+    box.dataset.k = key;
+    box.textContent = '';
+    for (const k of x.keys) if (k.t <= L + 0.05) box.append(h('i', { style: { left: `${k.t * this.pps}px` } }));
   },
 
   drawStrip(cv, c) {
@@ -175,7 +223,7 @@ const Timeline = {
     const tw = Math.max(30, Math.round(H * Math.min(1.2, Math.max(0.6, ar))));
     for (let x = 0; x < cv.width; x += tw) {
       const u = (x + tw / 2) / this.pps;
-      const src = c.in + u * (c.speed || 1);
+      const src = srcAt(c, u);
       const k = m.kind === 'video' ? clamp(Math.floor((src / Math.max(0.01, m.duration)) * frames.length), 0, frames.length - 1) : 0;
       const im = this.image(frames[k]);
       if (!im.complete || !im.naturalWidth) continue;
@@ -189,7 +237,7 @@ const Timeline = {
 
   find(kind, id) {
     const p = App.p;
-    return ({ clip: p.clips, text: p.texts, audio: p.audio, fx: p.effects })[kind].find((x) => x.id === id);
+    return listFor(p, kind).find((x) => x.id === id);
   },
 
   // Snaps a time to the playhead, clip edges and beats nearby (8 pixels).
@@ -197,6 +245,7 @@ const Timeline = {
     const p = App.p;
     const pts = [App.player.t, 0, ...clipStarts(p), videoLen(p), ...timelineBeats(p)];
     for (const x of [...p.texts, ...p.effects]) if (x.id !== skipId) pts.push(x.start, x.start + x.dur);
+    for (const x of p.overlays || []) if (x.id !== skipId) pts.push(x.start, x.start + overLen(x));
     let best = t; let bd = 8 / this.pps;
     for (const q of pts) { const d = Math.abs(q - t); if (d < bd) { bd = d; best = q; } }
     if (best !== t && !this.snapped) { buzz(6); this.snapped = true; } else if (best === t) this.snapped = false;
@@ -284,7 +333,7 @@ const Timeline = {
     const m = it.mediaId ? Media.get(it.mediaId) : null;
     if (pr.mode === 'reorder') { this.reorderMove(e); return; }
     if (pr.kind === 'clip') {
-      const sp = it.speed || 1;
+      const sp = meanSpeed(o);
       const isImg = m && m.kind === 'image';
       if (pr.mode === 'trim-r' || (isImg && pr.mode === 'trim-l')) {
         const d = pr.mode === 'trim-l' ? -dt : dt;
@@ -292,9 +341,16 @@ const Timeline = {
         App.player.seek(clipStarts(p)[p.clips.indexOf(it)] + clipLen(it) - 0.02);
       } else {
         it.in = clamp(o.in + dt * sp, 0, o.out - 0.2 * sp);
+        if (o.keys) { const d = (it.in - o.in) / sp; it.keys = o.keys.map((k) => ({ ...k, t: k.t - d })).filter((k) => k.t >= -0.05); if (!it.keys.length) it.keys = [{ ...placeAt(o, 'clip', d), t: 0 }]; }
         App.player.seek(clipStarts(p)[p.clips.indexOf(it)] + 0.01);
       }
-    } else if (pr.kind === 'audio') {
+    } else if (pr.kind === 'over' && (!m || m.kind === 'image')) {
+      // A photo or emoji can be any length, from either end.
+      const end = o.start + (o.out - o.in);
+      if (pr.mode === 'trim-l') { it.start = clamp(this.snap(o.start + dt, it.id), 0, end - 0.3); it.out = o.in + end - it.start; }
+      else if (pr.mode === 'trim-r') it.out = o.in + Math.max(0.3, this.snap(end + dt, it.id) - o.start);
+      else it.start = Math.max(0, this.snap(o.start + dt, it.id));
+    } else if (pr.kind === 'audio' || pr.kind === 'over') {
       const dur = m ? m.duration : 1e9;
       if (pr.mode === 'trim-l') { const d = clamp(dt, -o.in, o.out - o.in - 0.3); it.in = o.in + d; it.start = Math.max(0, o.start + d); }
       else if (pr.mode === 'trim-r') it.out = clamp(o.out + dt, o.in + 0.3, dur);

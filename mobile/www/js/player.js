@@ -25,7 +25,7 @@ class Player {
     const short = Math.min(720, Math.round(Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1)));
     const { W, H } = frameSize(p.aspect, clamp(short, 360, 540));
     if (!this.renderer) {
-      this.renderer = new Renderer(W, H, { hold: true });
+      this.renderer = new Renderer(W, H, { hold: true, light: true });
       this.renderer.canvas.className = 'preview-canvas';
       this.host.append(this.renderer.canvas);
     } else this.renderer.resize(W, H);
@@ -73,7 +73,12 @@ class Player {
       const m = Media.get(c.mediaId);
       if (starts[ni] - t < 2 && m && m.kind === 'video') out.push({ i: ni, clip: c, start: starts[ni], u: 0, src: c.in, upcoming: true });
     }
-    return out.slice(0, Renderer.MAX_PLAYERS);
+    const main = out.slice(0, Renderer.MAX_PLAYERS);
+    // Overlay videos showing (or about to), two at most.
+    const over = (p.overlays || []).filter((o) => { const m = o.mediaId && Media.get(o.mediaId); return m && m.kind === 'video' && t > o.start - 1.5 && t < o.start + overLen(o); }).slice(0, 2)
+      .map((o) => ({ i: -1, over: true, clip: o, start: o.start, u: Math.max(0, t - o.start), src: o.in + Math.max(0, t - o.start), upcoming: t < o.start }));
+    if (this.renderer) this.renderer.max = Renderer.MAX_PLAYERS + over.length;
+    return [...main, ...over];
   }
 
   setTime(el, src) {
@@ -100,22 +105,23 @@ class Player {
     const want = this.wanted(this.t);
     const keep = want.map((w) => w.clip.id);
     const used = [];
-    const ovNow = want.filter((w) => !w.upcoming);
+    const ovNow = want.filter((w) => !w.upcoming && !w.over);
     for (const w of want) {
       const m = Media.get(w.clip.mediaId);
       if (!m || m.kind !== 'video') continue;
       const el = R.elementFor(w.clip, keep);
       used.push(el);
       // Crossfading sound during a transition.
-      let vol = p.muteClips ? 0 : (w.clip.volume ?? 1);
-      if (ovNow.length === 2) {
+      let vol = p.muteClips || this.quiet ? 0 : (w.clip.volume ?? 1);
+      if (ovNow.length === 2 && !w.over) {
         const b = ovNow[1];
         const q = clamp((this.t - b.start) / (overlapOf(p, b.i) || 1), 0, 1);
         vol *= w.i === b.i ? q : 1 - q;
       }
       el.volume = clamp(vol, 0, 1);
       el.muted = vol <= 0.001;
-      el.playbackRate = w.clip.speed || 1;
+      const rate = w.over ? 1 : clamp(speedAt(w.clip, w.u), 0.0625, 16);
+      if (Math.abs(el.playbackRate - rate) > 0.004) el.playbackRate = rate;
       const drift = Math.abs(el.currentTime - w.src);
       if (w.upcoming) {
         if (!el.paused) el.pause();
@@ -149,6 +155,8 @@ class Player {
       const active = local >= 0 && local < len;
       if (!active || !playing) { if (!el.paused) el.pause(); if (!playing && active && Math.abs(el.currentTime - (a.in + local)) > 0.05 && el.readyState >= 1) el.currentTime = a.in + local; continue; }
       let g = a.volume ?? 1;
+      if (this.quiet) g = 0;
+      if (!a.voice) g *= Ducker.gain(p, this.t);
       if (a.fadeIn && local < a.fadeIn) g *= local / a.fadeIn;
       if (a.fadeOut && local > len - a.fadeOut) g *= (len - local) / a.fadeOut;
       el.volume = clamp(g, 0, 1);
@@ -176,7 +184,7 @@ class Player {
     if (cur) {
       const s = this.renderer.pool.find((x) => x.clipId === cur.clip.id);
       if (s && !s.el.paused && !s.el.seeking && s.el.readyState >= 3) {
-        const t = cur.start + (s.el.currentTime - cur.clip.in) / (cur.clip.speed || 1);
+        const t = cur.start + timeAtSrc(cur.clip, s.el.currentTime);
         if (Math.abs(t - this.t) < 0.5 && t >= cur.start) return { t, el: s.el };
       }
     }

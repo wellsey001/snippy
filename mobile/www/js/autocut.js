@@ -27,7 +27,7 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     if (preset.style) st.style = preset.style;
     if (preset.prompt != null) st.prompt = preset.prompt;
   }
-  if (p) { const s = p.audio[0] && Media.get(p.audio[0].mediaId); if (s) st.song = s; }
+  if (p) { const a = p.audio.find((x) => !x.voice); const s = a && Media.get(a.mediaId); if (s) st.song = s; }
   // The button at the bottom and the tick at the top both make the video
   const go = async () => {
     if (!st.picks.length) { toast('Pick at least one clip'); return; }
@@ -93,6 +93,7 @@ const AutoCut = {
     const style = AC_STYLES[ask.style] || AC_STYLES[st.style];
     const ms = st.picks.map(Media.get).filter(Boolean);
     Busy.show('AutoCut', 'Watching your clips…');
+    Previews.hold(true);
     try {
       // 1. The lively moments in each clip.
       const sources = [];
@@ -179,7 +180,7 @@ const AutoCut = {
       p.texts = p.texts.filter((x) => x.kind === 'caption');
       p.endFade = style.endFade || 0;
       const total = videoLen(p);
-      p.audio = [];
+      p.audio = p.audio.filter((a) => a.voice); // your voiceovers stay
       if (st.song) {
         const lead = beats ? Math.min(first, CUT_LEAD) : 0;
         p.audio.push({ id: uid('a'), mediaId: st.song.id, start: beats ? Number((CUT_LEAD - lead).toFixed(3)) : 0, in: first - lead, out: Math.min(st.song.duration, first - lead + total), volume: 1, fadeIn: 0, fadeOut: Math.min(2, total / 4), beats: beats || undefined, bpm });
@@ -188,7 +189,7 @@ const AutoCut = {
       const beatFx = style.fx ? { effect: style.fx, k: style.fxK } : st.beatFx ? { effect: 'beatzoom', k: 0.22 } : null;
       if (beatFx && st.beatFx !== false) p.effects.push({ id: uid('e'), effect: beatFx.effect, start: 0, dur: total, k: beatFx.k });
       if (ask.title) p.texts.push({ id: uid('t'), kind: 'text', text: ask.title, start: 0, dur: Math.min(3, total), size: 9, position: 'center', color: '#FFFFFF', font: 'default', anim: 'zoom', out: 'fade', loop: 'none', wordFx: 'none', caps: true, box: false, hlColor: '#FFD84D', align: 'center' });
-      p.media = [...new Set([...clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId)])];
+      p.media = mediaIn(p);
       Busy.hide();
       if (existing) { App.player.setProject(p); App.player.seek(0); select(null); changed(); }
       else { p.name = 'AutoCut video'; await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: Media.get(clips[0].mediaId).thumb, data: p }); await openProject(p); }
@@ -198,7 +199,7 @@ const AutoCut = {
     } catch (err) {
       Busy.hide();
       if (err.message !== 'cancelled') toast(`AutoCut didn’t finish: ${err.message}`, 5000);
-    }
+    } finally { Previews.hold(false); }
   },
 };
 
@@ -208,11 +209,17 @@ const AutoCut = {
 async function autoEdit() {
   const p = App.p;
   if (!p) return;
+  // Clips you've locked stay exactly as they are: only the others are cut again.
+  const kept = p.clips.filter((c) => c.lock).length;
+  if (kept) {
+    if (await Order.newMoments()) toast(kept === 1 ? 'Kept your locked clip and cut the rest again. Unlock it to start from scratch.' : `Kept your ${kept} locked clips and cut the rest again. Unlock them to start from scratch.`, 4500);
+    return;
+  }
   App.player.pause && App.player.pause();
-  const ids = [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => c.mediaId)])];
+  const ids = [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId))])];
   const visual = ids.map(Media.get).filter((m) => m && m.kind !== 'audio');
   if (!visual.length) { toast('Add your videos and photos first, then tap Auto edit'); return; }
-  const songs = p.audio.map((a) => Media.get(a.mediaId)).filter((m) => m && m.kind === 'audio').sort((x, y) => y.duration - x.duration);
+  const songs = p.audio.filter((a) => !a.voice).map((a) => Media.get(a.mediaId)).filter((m) => m && m.kind === 'audio').sort((x, y) => y.duration - x.duration);
   // The song an earlier Auto edit took a part of comes back, so its whole length can be picked again.
   const full = (p.autoSong && Media.get(p.autoSong)) || songs[0] || null;
   let song = full;

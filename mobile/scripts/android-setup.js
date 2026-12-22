@@ -77,6 +77,10 @@ if (!man.includes('.Suite"')) {
   must(/<\/intent-filter>/.test(man), 'find the main activity in the manifest');
   man = man.replace('</intent-filter>', '</intent-filter>' + takes('SEND') + takes('SEND_MULTIPLE'));
 }
+// The microphone, for voiceovers (asked for the first time one's recorded).
+for (const p of ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS']) {
+  if (!man.includes(`android.permission.${p}"`)) man = man.replace(/(\s*)<application/, `$1<uses-permission android:name="android.permission.${p}" />$1<application`);
+}
 // Long jobs keep going in the background: a foreground service with a progress notification.
 if (!man.includes('.WorkService"')) {
   for (const p of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_DATA_SYNC', 'WAKE_LOCK', 'POST_NOTIFICATIONS']) {

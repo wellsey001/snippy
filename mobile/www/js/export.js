@@ -42,7 +42,10 @@ const Exporter = {
       const L = clipLen(c);
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.playbackRate.value = c.speed || 1;
+      if (hasRamp(c)) {
+        const n = Math.max(2, Math.ceil(L * 40));
+        src.playbackRate.setValueCurveAtTime(Float32Array.from({ length: n }, (_, k) => speedAt(c, (k / (n - 1)) * L)), s, L);
+      } else src.playbackRate.value = c.speed || 1;
       const g = ctx.createGain();
       const ovIn = overlapOf(p, i);
       const ovOut = i + 1 < p.clips.length ? overlapOf(p, i + 1) : 0;
@@ -52,6 +55,27 @@ const Exporter = {
       src.connect(g).connect(master);
       src.start(s, c.in);
       src.stop(s + L);
+    }
+    for (const o of p.overlays || []) {
+      const m = o.mediaId && Media.get(o.mediaId);
+      if (!m || m.kind !== 'video' || p.muteClips || (o.volume ?? 1) <= 0 || o.start >= total) continue;
+      const buf = await Media.audioBuffer(m);
+      if (!buf) continue;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = o.volume ?? 1;
+      src.connect(g).connect(master);
+      src.start(o.start, o.in);
+      src.stop(Math.min(total, o.start + overLen(o)));
+    }
+    // Music dips under talking: one volume curve for all of it.
+    const dip = ctx.createGain();
+    dip.connect(master);
+    if (p.duck) {
+      await Ducker.prepare(p);
+      const n = Math.max(2, Math.ceil(total * 25));
+      dip.gain.setValueCurveAtTime(Float32Array.from({ length: n }, (_, k) => Ducker.gain(p, (k / (n - 1)) * total)), 0, total);
     }
     for (const a of p.audio) {
       const m = Media.get(a.mediaId);
@@ -73,7 +97,7 @@ const Exporter = {
       const cut = a.start + (a.out - a.in) > total + 0.05;
       const fade = cut ? Math.max(fo, Math.min(1, len / 4)) : fo;
       if (fade) { g.gain.setValueAtTime(vol, end - fade); g.gain.linearRampToValueAtTime(0, end); }
-      src.connect(g).connect(master);
+      src.connect(g).connect(a.voice ? master : dip);
       src.start(a.start, a.in);
       src.stop(end);
     }
@@ -88,11 +112,13 @@ const Exporter = {
     const bitrate = Math.round(W * H * fps * bpp);
     Busy.show('Exporting', 'Getting ready…');
     App.player.pause();
+    Previews.hold(true);
     // The preview's players let go of their videos, so the export has the phone's decoders to itself.
     if (App.player.renderer) App.player.renderer.release([], performance.now(), true);
     // hold: a clip that can't be read shows the last good picture rather than black.
     const R = new Renderer(W, H, { muted: true, hold: true });
     this.bad = new Set(); // videos and photos that wouldn't give a picture: not waited for again
+    this.small = new Set(); // videos exported from their small preview copy
     this.at = null; // what's being worked on: { k, t, clip, m, stage }
     this.skipWait = null;
     let lastK = -1; let lastMove = performance.now();
@@ -166,6 +192,7 @@ const Exporter = {
       Busy.hide();
       if (p.problemMedia) { delete p.problemMedia; changed(); }
       this.done(saved, blob, name);
+      if (!this.bad.size && this.small.size) toast(`${this.small.size === 1 ? 'One video was' : `${this.small.size} videos were`} too heavy for the phone at full size, so a lighter copy was used there.`, 6000);
       if (this.bad.size) toast(`${this.bad.size === 1 ? 'One video' : `${this.bad.size} videos`} couldn\u2019t be read by the phone, so the picture before stays up there.`, 6000);
     } catch (err) {
       R.destroy();
@@ -181,6 +208,7 @@ const Exporter = {
       this.hideStuck();
       this.at = null;
       if (App.player) App.player.changed();
+      Previews.hold(false);
       try { if (venc && venc.state !== 'closed') venc.close(); } catch { /* closed */ }
       try { if (aenc && aenc.state !== 'closed') aenc.close(); } catch { /* closed */ }
     }
@@ -196,21 +224,36 @@ const Exporter = {
     const next = last && last.i + 1 < p.clips.length && starts[last.i + 1] - t < 1 ? { clip: p.clips[last.i + 1], src: p.clips[last.i + 1].in } : null;
     if (next) keep.push(next.clip.id);
     const used = [];
-    for (const x of on) {
+    // Overlay videos are waited for like clips, with a player each.
+    const over = (p.overlays || []).filter((o) => o.mediaId && t >= o.start && t < o.start + overLen(o)).map((o) => ({ clip: o, src: o.in + t - o.start, u: t - o.start, over: true }));
+    keep.push(...over.map((x) => x.clip.id));
+    R.max = Renderer.MAX_PLAYERS + over.length;
+    for (const x of [...on, ...over]) {
       const m = Media.get(x.clip.mediaId);
+      const sp = x.over ? 1 : clamp(speedAt(x.clip, x.u), 0.0625, 16);
       if (this.at) Object.assign(this.at, { clip: x.clip, m, stage: m && m.kind === 'image' ? 'photo' : 'video' });
       if (!m || this.bad.has(m.id)) continue;
       if (m.kind !== 'video') { if (m.kind === 'image' && !(await this.imageReady(R, m))) this.bad.add(m.id); continue; }
       let el = R.elementFor(x.clip, keep);
       used.push(el);
-      if (await this.frameAt(el, x.src, x.clip.speed || 1, fps, m.id)) continue;
+      if (await this.frameAt(el, x.src, sp, fps, m.id)) continue;
       if (this.bad.has(m.id) || Busy.cancelled) continue; // skipped, or stopping
       // No picture in time: the player may be stuck (out of decoders). One more go with a fresh one,
       // then the video is given up on, so one bad clip can't stall the whole export.
       const fresh = R.renewEl(el);
       used.splice(used.indexOf(el), 1, fresh);
       el = fresh;
-      if (!(await this.frameAt(el, x.src, x.clip.speed || 1, fps, m.id))) { this.bad.add(m.id); console.warn('Export: gave up on', m.name); }
+      if (await this.frameAt(el, x.src, sp, fps, m.id)) { this.hideStuck(); continue; }
+      // Still nothing: its small preview copy opens much more easily, so that's used if there is one.
+      if (m.pv && !R.useLight.has(m.id) && !Busy.cancelled) {
+        R.useLight.add(m.id);
+        const small = R.renewEl(el);
+        used.splice(used.indexOf(el), 1, small);
+        this.small.add(m.id);
+        if (await this.frameAt(small, x.src, sp, fps, m.id)) { this.hideStuck(); continue; }
+      }
+      this.bad.add(m.id);
+      console.warn('Export: gave up on', m.name);
       this.hideStuck();
     }
     // The next clip waits, ready at its first frame.
@@ -257,7 +300,7 @@ const Exporter = {
     box.textContent = '';
     box.hidden = false;
     const m = a.m;
-    const at = a.clip ? clipStarts(p)[p.clips.indexOf(a.clip)] : a.t;
+    const at = a.clip && p.clips.includes(a.clip) ? clipStarts(p)[p.clips.indexOf(a.clip)] : a.clip && a.clip.start != null ? a.clip.start : a.t;
     if (a.stage === 'encoder' || !m) {
       box.append(h('b', null, 'Stuck for over 10 seconds'), h('p', null, 'The phone\u2019s video encoder has stopped answering. Cancel, close Snippy fully and try again, or export at 720p.'));
       return;
@@ -302,6 +345,15 @@ const Exporter = {
     const half = (0.5 / fps) * speed;
     let seeks = 0;
     for (;;) {
+      // Stopped because it had run ahead: its picture stays until the export catches up with it.
+      if (el._held) {
+        const m0 = shown();
+        if (m0 >= src - half && m0 < src + 0.5 * speed) {
+          if (m0 < src + half) { el._held = false; el.play().catch(() => {}); }
+          return true;
+        }
+        el._held = false;
+      }
       const cur = el.currentTime;
       // Way off (a new clip, or far behind): jump there and play on.
       if ((el.paused && Math.abs(cur - src) > 0.05) || cur > src + 0.35 * speed || cur < src - 1.0 * speed) {
@@ -319,6 +371,7 @@ const Exporter = {
         if (mt > src + 2 * half) el._rate = Math.max(0.2 * speed, el._rate * 0.85);
         else el._rate = Math.min(speed, el._rate * 1.02);
         if (Math.abs(el.playbackRate - el._rate) > 0.01) el.playbackRate = el._rate;
+        if (mt > src + 3 * half) { el.pause(); el._held = true; }
         return true;
       }
       // Waiting for the video: it may play a little faster again.

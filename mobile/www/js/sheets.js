@@ -6,6 +6,7 @@ let sheetOnClose = null;
 let sheetOnDone = null;
 function openSheet(title, build, { tall = false, onClose = null, onDone = null } = {}) {
   closeSheet(true);
+  $('#toast').hidden = true; // a message left over would sit on top
   $('#sheetTitle').textContent = title;
   const body = $('#sheetBody');
   body.textContent = '';
@@ -114,18 +115,9 @@ const Sheets = {
     });
   },
 
-  speed(c) {
-    commit();
-    openSheet('Speed', (b) => {
-      const s = slider('Speed', { min: 0.25, max: 4, step: 0.05, value: c.speed || 1, log: true, format: (v) => `${v.toFixed(2).replace(/\.?0+$/, '')}×`, onInput: (v) => { c.speed = v; changed({ save: false }); } });
-      b.append(s, chips([['0.5', '0.5×'], ['1', '1×'], ['1.5', '1.5×'], ['2', '2×'], ['3', '3×']], String(c.speed || 1), (v) => { c.speed = Number(v); s.input.setValue(c.speed); changed(); }),
-        h('p', { class: 'hint' }, 'Slower clips get longer on the timeline; faster ones get shorter.'));
-    });
-  },
-
   volume(it) {
     commit();
-    const isClip = Boolean(it.in != null && App.p.clips.includes(it));
+    const isClip = Boolean(it.in != null && !it.voice && App.p.clips.includes(it));
     openSheet(isClip ? 'Clip sound' : 'Volume', (b) => {
       const s = slider('Volume', { min: 0, max: 2, step: 0.05, value: it.volume ?? 1, format: pct, onInput: (v) => { it.volume = v; changed({ save: false }); } });
       b.append(s, chips([['0', 'Mute'], ['0.5', '50%'], ['1', '100%'], ['1.5', '150%']], String(it.volume ?? 1), (v) => { it.volume = Number(v); s.input.setValue(it.volume); changed(); }));
@@ -387,9 +379,10 @@ function lineUpCuts(a) {
     const d = near - cut;
     if (!Number.isFinite(d) || Math.abs(d) > 0.4 || Math.abs(d) < 0.005) continue;
     const m = Media.get(c.mediaId);
-    const newOut = c.out + d * (c.speed || 1);
+    if (c.lock) continue;
+    const newOut = c.out + d * meanSpeed(c);
     const max = m && m.kind === 'video' ? m.duration : 600;
-    if (newOut - c.in < 0.3 * (c.speed || 1) || newOut > max) continue;
+    if (newOut - c.in < 0.3 * meanSpeed(c) || newOut > max) continue;
     c.out = newOut;
     moved++;
   }

@@ -4,7 +4,11 @@
 
 class Renderer {
   // hold (the preview): while the next video is still opening, its last good picture stays up instead of black.
-  constructor(W, H, { muted = false, hold = false } = {}) {
+  // light (the preview): plays the small preview copies where there are any.
+  constructor(W, H, { muted = false, hold = false, light = false } = {}) {
+    this.light = light;
+    this.useLight = new Set(); // files whose original wouldn't open here (the export uses their small copy)
+    this.max = Renderer.MAX_PLAYERS;
     this.hold = hold ? document.createElement('canvas') : null;
     this.held = false;
     this.W = W; this.H = H;
@@ -34,6 +38,8 @@ class Renderer {
     this.pool = [];
   }
 
+  srcFor(id) { return this.light || this.useLight.has(id) ? Media.previewUrl(id) : Media.url(id); }
+
   image(m) {
     if (!this.images.has(m.id)) {
       const img = new Image();
@@ -50,7 +56,7 @@ class Renderer {
     if (s) { s.used = performance.now(); return s.el; }
     const busy = new Set(keep);
     s = this.pool.filter((x) => !busy.has(x.clipId)).sort((a, b) => (a.mediaId === clip.mediaId ? -1 : b.mediaId === clip.mediaId ? 1 : a.used - b.used))[0];
-    if (!s && this.pool.length < Renderer.MAX_PLAYERS) {
+    if (!s && this.pool.length < this.max) {
       const el = document.createElement('video');
       el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
       el.setAttribute('playsinline', '');
@@ -64,7 +70,7 @@ class Renderer {
       s.mediaId = clip.mediaId;
       s.since = performance.now();
       s.el.pause();
-      Media.url(clip.mediaId).then((u) => { if (s.mediaId === clip.mediaId) { s.el.src = u; s.el.load(); } });
+      this.srcFor(clip.mediaId).then((u) => { if (s.mediaId === clip.mediaId) { s.el.src = u; s.el.load(); } });
     }
     s.clipId = clip.id;
     s.used = performance.now();
@@ -117,7 +123,7 @@ class Renderer {
     s.el = el;
     s.since = now;
     const id = s.mediaId;
-    Media.url(id).then((u) => { if (s.mediaId === id && s.el === el) { el.src = u; el.load(); } });
+    this.srcFor(id).then((u) => { if (s.mediaId === id && s.el === el) { el.src = u; el.load(); } });
   }
 
   // Where a picture of size sw×sh sits in the frame, with the clip's zoom, position and turn.
@@ -162,9 +168,10 @@ class Renderer {
     t.save();
     if (target === g) t.globalAlpha = alpha;
     // Background behind a picture that doesn't fill the frame.
-    const pl = this.placement(c, src.w, src.h);
+    const at = c.keys && c.keys.length ? placeAt(c, 'clip', u) : c;
+    const pl = this.placement(at, src.w, src.h);
     if (an) { pl.w *= an.z; pl.h *= an.z; pl.cx += an.x * W; pl.cy += an.y * H; pl.rot += (an.r * Math.PI) / 180; }
-    const fills = pl.w >= W - 1 && pl.h >= H - 1 && !c.rot && !c.x && !c.y;
+    const fills = pl.w >= W - 1 && pl.h >= H - 1 && !at.rot && !at.x && !at.y;
     if (!fills) {
       if (p.bg === 'blur') {
         // A soft blurred copy behind: drawn tiny, then stretched (much quicker than a blur filter).
@@ -205,6 +212,31 @@ class Renderer {
     return true;
   }
 
+  // Pictures, videos and emoji on top of the video. True if it could be drawn.
+  drawOver(g, o, u) {
+    const { W, H } = this;
+    const at = placeAt(o, 'over', u);
+    const an = SnippyAnims.has(o) ? SnippyAnims.at(o, u, overLen(o)) : { z: 1, x: 0, y: 0, r: 0, a: 1 };
+    const src = o.emoji ? null : this.sourceOf(o);
+    if (!o.emoji && !src) return false;
+    const w = at.w * W * an.z;
+    g.save();
+    g.globalAlpha = clamp(at.opacity * an.a, 0, 1);
+    g.translate((at.x + an.x) * W, (at.y + an.y) * H);
+    if (at.rot || an.r) g.rotate(((at.rot + an.r) * Math.PI) / 180);
+    if (o.emoji) {
+      g.font = `${w * 0.8}px "Noto Color Emoji", "Segoe UI Emoji", sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(o.emoji, 0, w * 0.04);
+    } else {
+      const hh = (w * src.h) / src.w;
+      if (o.round) { g.beginPath(); if (o.round === 'circle') g.arc(0, 0, Math.min(w, hh) / 2, 0, Math.PI * 2); else g.roundRect(-w / 2, -hh / 2, w, hh, Math.min(w, hh) * 0.12); g.clip(); }
+      g.drawImage(src.el, -w / 2, -hh / 2, w, hh);
+    }
+    g.restore();
+    return true;
+  }
+
   clipStart(p, c) {
     const i = p.clips.indexOf(c);
     return clipStarts(p)[i] || 0;
@@ -237,6 +269,7 @@ class Renderer {
       if (!this.fx) this.fx = new FxRunner();
       if (this.fx.ok) ctx.drawImage(this.fx.run(this.canvas, passes), 0, 0, W, H);
     }
+    for (const o of p.overlays || []) if (t >= o.start && t < o.start + overLen(o)) this.drawOver(ctx, o, t - o.start);
     // Text and captions on top.
     if (texts) {
       for (const x of p.texts) {

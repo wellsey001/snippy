@@ -62,7 +62,7 @@ const Media = (() => {
     await Store.putBlob(id, file);
     const u = URL.createObjectURL(file);
     urls.set(id, u);
-    const m = { id, name: file.name, kind, duration: 0, width: 0, height: 0, hasAudio: kind !== 'image', thumb: null, strip: [], size: file.size };
+    const m = { id, name: file.name, kind, duration: 0, width: 0, height: 0, hasAudio: kind !== 'image', thumb: null, strip: [], size: file.size, added: Date.now() };
     if (kind === 'image') {
       const img = new Image();
       img.src = u;
@@ -97,7 +97,7 @@ const Media = (() => {
     if (m.kind !== 'video' || (m.strip && m.strip.length >= n)) return m.strip;
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.preload = 'auto';
-    v.src = await url(m.id);
+    v.src = await previewUrl(m.id);
     try {
       await once(v, 'loadeddata');
       const out = [];
@@ -184,12 +184,12 @@ const Media = (() => {
     if (m.kind === 'image') return { step: m.duration, score: [0.5] };
     let v = probeVideo(false);
     try {
-      v.src = await url(m.id);
+      v.src = await previewUrl(m.id);
       await once(v, 'loadeddata');
     } catch {
       // A stuck decoder: start again with a fresh element, once
       v = probeVideo(true);
-      v.src = await url(m.id);
+      v.src = await previewUrl(m.id);
       await once(v, 'loadeddata', 25000);
     }
     const W = 64; const H = 36;
@@ -241,10 +241,8 @@ const Media = (() => {
     return r;
   }
 
-  // A cropped copy of a song (from a to b seconds), as its own media. Tiny fades keep the ends from clicking.
-  async function cropped(m, a, b) {
-    const buf = await audioBuffer(m);
-    if (!buf) throw new Error('This song couldn\u2019t be read');
+  // Part of a sound (a to b seconds) as a .wav file. Tiny fades keep the ends from clicking.
+  function wavOf(buf, a, b) {
     const sr = buf.sampleRate;
     const i0 = Math.max(0, Math.floor(a * sr));
     const i1 = Math.min(buf.length, Math.floor(b * sr));
@@ -263,18 +261,96 @@ const Media = (() => {
     for (let i = 0; i < n; i++) {
       const g = i < fade ? i / fade : i >= n - fade ? (n - 1 - i) / fade : 1;
       for (let c = 0; c < chans; c++) {
-        const v = Math.max(-1, Math.min(1, data[c][i0 + i] * g));
+        const v = Math.max(-1, Math.min(1, (data[c][i0 + i] || 0) * g));
         wav.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
         o += 2;
       }
     }
+    return wav.buffer;
+  }
+
+  // A cropped copy of a song (from a to b seconds), as its own media.
+  async function cropped(m, a, b) {
+    const buf = await audioBuffer(m);
+    if (!buf) throw new Error('This song couldn\u2019t be read');
     const base = m.name.replace(/\.[^.]+$/, '');
     const label = `${base} (${fmt(Math.round(a))}\u2013${fmt(Math.round(b))})`;
-    const nm = await add(new File([wav.buffer], `${base} cropped.wav`, { type: 'audio/wav' }));
+    const nm = await add(new File([wavOf(buf, a, b)], `${base} cropped.wav`, { type: 'audio/wav' }));
     nm.name = label;
     nm.cropOf = { name: m.name, a, b };
     await Store.putMedia(nm);
     return nm;
+  }
+
+  // When someone's talking: [[from, to], …] in seconds. Talking comes and goes well above the
+  // quiet parts, in the voice's range; steady noise and wind don't count.
+  async function speech(m) {
+    if (m.kind === 'image') return [];
+    const key = `speech1:${m.id}`;
+    const hit = await Store.getCache(key);
+    if (hit) return hit;
+    const had = audioBufs.has(m.id);
+    const buf = await audioBuffer(m);
+    if (!had) audioBufs.delete(m.id);
+    let out = [];
+    if (buf) {
+      const R = 8000;
+      const x = mono(buf, R);
+      const hop = R * 0.05;
+      const n = Math.floor(x.length / hop);
+      const db = new Float32Array(n);
+      let lp = 0; // takes out rumble below about 200 Hz
+      const a = 1 - Math.exp((-2 * Math.PI * 200) / R);
+      for (let k = 0; k < n; k++) {
+        let e = 0;
+        for (let i = k * hop; i < (k + 1) * hop; i++) { lp += a * (x[i] - lp); const y = x[i] - lp; e += y * y; }
+        db[k] = 10 * Math.log10(e / hop + 1e-10);
+      }
+      const sorted = Float32Array.from(db).sort();
+      const floor = sorted[Math.floor(n * 0.15)] || -100;
+      const th = Math.max(floor + 11, -44);
+      let from = -1;
+      for (let k = 0; k <= n; k++) {
+        const on = k < n && db[k] > th;
+        if (on && from < 0) from = k;
+        if (!on && from >= 0) { out.push([from * 0.05, k * 0.05]); from = -1; }
+      }
+      const merged = [];
+      for (const r of out) { const l = merged[merged.length - 1]; if (l && r[0] - l[1] < 0.45) l[1] = r[1]; else merged.push(r); }
+      out = merged.filter((r) => r[1] - r[0] >= 0.25).map(([s, e]) => [Math.max(0, s - 0.08), e + 0.1]);
+    }
+    await Store.putCache(key, out);
+    return out;
+  }
+
+  // When it was taken (ms), or null. A file's own date only counts if it isn't just "a moment ago"
+  // (some phones give a picked file the time it was picked).
+  async function dateOf(m) {
+    if (m.taken !== undefined) return m.taken;
+    const blob = await Store.getBlob(m.revOf || m.id).catch(() => null);
+    const src = m.revOf ? items.get(m.revOf) || m : m;
+    let t = null;
+    if (blob) {
+      const own = blob.lastModified && Date.now() - blob.lastModified > 6e5 && Math.abs((m.added || 0) - blob.lastModified) > 6e5 ? blob.lastModified : null;
+      const r = await SnippyDates.mediaDate({ kind: src.kind, name: src.name, size: blob.size, read: async (a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer()), fileTime: own });
+      t = r ? r.t : null;
+    }
+    m.taken = t;
+    await Store.putMedia(m);
+    return t;
+  }
+
+  // The small preview copy if there is one, else the video itself.
+  async function previewUrl(id) {
+    const m = items.get(id);
+    if (!m || !m.pv) return url(id);
+    const key = `${id}:pv`;
+    if (urls.has(key)) return urls.get(key);
+    const blob = await Store.getBlob(key);
+    if (!blob) { m.pv = false; return url(id); }
+    const u = URL.createObjectURL(blob);
+    urls.set(key, u);
+    return u;
   }
 
   // Lets go of media nothing uses (a song that was swapped for its cropped copy).
@@ -284,7 +360,8 @@ const Media = (() => {
     if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
     await Store.deleteMedia(id).catch(() => {});
     await Store.deleteBlob(id).catch(() => {});
+    await Store.deleteBlob(`${id}:pv`).catch(() => {});
   }
 
-  return { add, load, get, url, strip, audioBuffer, mono, beats, liveliness, items, kindOf, seekTo, once, cropped, forget };
+  return { add, load, get, url, strip, audioBuffer, mono, beats, liveliness, items, kindOf, seekTo, once, cropped, forget, wavOf, speech, dateOf, previewUrl, hasSound: (id) => audioBufs.has(id), dropSound: (id) => { audioBufs.delete(id); } };
 })();

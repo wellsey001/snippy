@@ -70,13 +70,14 @@ $('#busyCancel').addEventListener('click', () => { Busy.cancelled = true; $('#bu
 let saveTimer = null;
 function changed({ save = true, timeline = true } = {}) {
   if (!App.p) return;
+  Ducker.prepare(App.p);
   if (App.player) App.player.changed();
   $('#edName').textContent = App.p.name;
   $('#edAspect').textContent = App.p.aspect;
   if (timeline && Timeline.ready) Timeline.render();
   Toolbar.render();
   updateTime(App.player ? App.player.t : 0);
-  if (save) { clearTimeout(saveTimer); saveTimer = setTimeout(saveProject, 600); }
+  if (save) { clearTimeout(saveTimer); saveTimer = setTimeout(saveProject, 600); Previews.start(); }
 }
 function commit() { if (App.p) History.snap(App.p); }
 
@@ -91,11 +92,18 @@ function setMuteClips(on) {
   toast(on ? 'All clips muted' : 'Clip sound back on');
 }
 
+// Every file a project needs.
+function mediaIn(p) {
+  const ids = [...p.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...p.audio.map((a) => a.mediaId), ...(p.overlays || []).map((o) => o.mediaId),
+    ...(p.autoPicks || []), p.autoSong, p.autoPartId];
+  return [...new Set(ids)].filter((id) => id && Media.get(id));
+}
+
 async function saveProject() {
   const p = App.p;
   if (!p) return;
   p.updated = Date.now();
-  p.media = [...new Set([...p.clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId), ...(p.autoPicks || []).filter((id) => Media.get(id)), ...[p.autoSong, p.autoPartId].filter((id) => id && Media.get(id))])];
+  p.media = mediaIn(p);
   const first = p.clips[0] && Media.get(p.clips[0].mediaId);
   try {
     await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: p.updated, thumb: first ? first.thumb : null, length: videoLen(p), data: p });
@@ -107,8 +115,9 @@ async function openProject(p) {
   try {
     await Media.load(p.media && p.media.length ? p.media : [...p.clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId)]);
   } finally { Busy.hide(); }
+  Previews.failed.clear();
   // Older saves may lack newer fields.
-  for (const k of ['clips', 'texts', 'audio', 'effects', 'media']) if (!p[k]) p[k] = [];
+  for (const k of ['clips', 'texts', 'audio', 'effects', 'overlays', 'media']) if (!p[k]) p[k] = [];
   App.p = p;
   App.sel = null;
   History.reset();
@@ -118,6 +127,7 @@ async function openProject(p) {
   App.player.setProject(p);
   Timeline.init();
   changed({ save: false });
+  Previews.start();
   // Timeline pictures, made in the background.
   for (const c of p.clips) {
     const m = Media.get(c.mediaId);
@@ -283,13 +293,13 @@ function selected() {
   const s = App.sel;
   const p = App.p;
   if (!s || !p) return null;
-  const list = { clip: p.clips, text: p.texts, audio: p.audio, fx: p.effects }[s.kind];
+  const list = listFor(p, s.kind);
   return list ? list.find((x) => x.id === s.id) || null : null;
 }
 function stageHint() {
   const s = App.sel;
   const hint = $('#stageHint');
-  const msg = s && s.kind === 'clip' ? 'Pinch to zoom, drag to move, twist to turn' : s && s.kind === 'text' ? 'Drag to move the text, pinch to resize' : '';
+  const msg = s && s.kind === 'clip' ? 'Pinch to zoom, drag to move, twist to turn' : s && s.kind === 'text' ? 'Drag to move the text, pinch to resize' : s && s.kind === 'over' ? 'Drag to move it, pinch to resize, twist to turn' : '';
   hint.hidden = !msg;
   hint.textContent = msg;
   clearTimeout(stageHint.t);
@@ -301,6 +311,7 @@ const Toolbar = {
     const bar = $('#toolbar');
     if (!bar || !App.p) return;
     bar.textContent = '';
+    bar.append = (...kids) => Element.prototype.append.call(bar, ...kids.filter(Boolean)); // tools that don't apply are skipped
     const tool = (ic, label, fn, cls = '') => h('button', { class: `tool ${cls}`, onClick: () => { buzz(); fn(); } }, h('span', { html: icon(ic) }), label);
     const s = App.sel;
     const it = selected();
@@ -309,7 +320,11 @@ const Toolbar = {
         tool('plus', 'Add clips', addClips),
         tool('music', 'Music', () => Sheets.music()),
         tool('wand', 'Auto edit', autoEdit, 'hot'),
+        tool('shuffle', 'Shuffle', () => Order.shuffle()),
+        tool('sort', 'Sort', () => Order.sheet()),
         tool('text', 'Text', () => Sheets.addText()),
+        tool('layers', 'Overlay', () => Sheets.overlays()),
+        tool('mic', 'Voiceover', () => Voice.start()),
         tool('captions', 'Captions', () => Sheets.captions()),
         tool('sparkle', 'Effects', () => Sheets.effects(null)),
         tool('filter', 'Filters', () => Sheets.filters(null)),
@@ -324,13 +339,16 @@ const Toolbar = {
       bar.append(
         tool('split', 'Split', () => Edit.split()),
         tool('swap', 'Replace', () => Edit.replace(it)),
+        tool(it.lock ? 'unlock' : 'lock', it.lock ? 'Unlock' : 'Lock', () => Order.lock(it), it.lock ? 'hot' : ''),
         m && m.kind === 'video' ? tool('speed', 'Speed', () => Sheets.speed(it)) : null,
         m && m.kind === 'video' ? tool('volume', 'Volume', () => Sheets.volume(it)) : null,
+        m && m.kind === 'video' ? tool('rewind', 'Reverse', () => reverseClip(it), it.revOf ? 'hot' : '') : null,
+        tool('key', 'Keyframe', () => Keys.toggle('clip', it), it.keys ? 'hot' : ''),
         tool('filter', 'Filters', () => Sheets.filters(it)),
         tool('sparkle', 'Effects', () => Sheets.effects(it)),
         tool('wand', 'Animate', () => Sheets.animate(it)),
         tool('transition', 'Transition', () => Sheets.transition(App.p.clips.indexOf(it) || 1)),
-        tool('reset', 'Reset fit', () => { commit(); delete it.zoom; delete it.x; delete it.y; delete it.rot; changed(); }),
+        tool('reset', 'Reset fit', () => { commit(); delete it.zoom; delete it.x; delete it.y; delete it.rot; delete it.keys; changed(); }),
         tool('left', 'Move left', () => Edit.move(it, -1)),
         tool('right', 'Move right', () => Edit.move(it, 1)),
         tool('copy', 'Duplicate', () => Edit.duplicate()),
@@ -348,7 +366,18 @@ const Toolbar = {
       bar.append(
         tool('volume', 'Volume', () => Sheets.volume(it)),
         tool('fade', 'Fade', () => Sheets.fade(it)),
-        tool('beat', 'Beats', () => Sheets.beats(it)),
+        tool('dip', 'Dip', () => Sheets.dip(), App.p.duck ? 'hot' : ''),
+        it.voice ? null : tool('beat', 'Beats', () => Sheets.beats(it)),
+        tool('split', 'Split', () => Edit.split()),
+        tool('copy', 'Duplicate', () => Edit.duplicate()),
+        tool('trash', 'Delete', () => Edit.remove(), 'danger'),
+      );
+    } else if (s.kind === 'over') {
+      const m = it.mediaId && Media.get(it.mediaId);
+      bar.append(
+        tool('edit', 'Look', () => Sheets.overLook(it)),
+        tool('key', 'Keyframe', () => Keys.toggle('over', it), it.keys ? 'hot' : ''),
+        m && m.kind === 'video' ? tool('volume', 'Volume', () => Sheets.volume(it)) : null,
         tool('split', 'Split', () => Edit.split()),
         tool('copy', 'Duplicate', () => Edit.duplicate()),
         tool('trash', 'Delete', () => Edit.remove(), 'danger'),
@@ -405,21 +434,36 @@ const Edit = {
       const on = clipsAt(p, t);
       const hit = s ? on.find((x) => x.clip.id === s.id) || on[on.length - 1] : on[on.length - 1];
       if (!hit || hit.u < 0.1 || clipLen(hit.clip) - hit.u < 0.1) { History.past.pop(); toast('Move the playhead into the middle of a clip to split it'); return; }
+      if (hasRamp(hit.clip)) { History.past.pop(); toast('Set the speed curve to Steady to split this clip'); return; }
       const a = hit.clip;
+      const mid = placeAt(a, 'clip', hit.u);
       const b = { ...JSON.parse(JSON.stringify(a)), id: uid('c'), in: hit.src };
       delete b.transition; delete b.transitionType;
       a.out = hit.src;
+      // Both halves keep moving the way they were.
+      if (a.keys) {
+        b.keys = [{ t: 0, ...mid }, ...a.keys.filter((k) => k.t > hit.u + 0.05).map((k) => ({ ...k, t: k.t - hit.u }))];
+        a.keys = [...a.keys.filter((k) => k.t < hit.u - 0.05), { t: hit.u, ...mid }];
+      }
+      if (a.animOut) { b.animOut = a.animOut; delete a.animOut; }
+      delete b.animIn;
       p.clips.splice(hit.i + 1, 0, b);
       select('clip', b.id);
     } else {
       const it = selected();
       const local = t - it.start;
-      const len = s.kind === 'audio' ? it.out - it.in : it.dur;
+      const trims = s.kind === 'audio' || s.kind === 'over';
+      const len = trims ? it.out - it.in : it.dur;
       if (local < 0.1 || len - local < 0.1) { History.past.pop(); toast('Move the playhead over it to split it there'); return; }
       const b = { ...JSON.parse(JSON.stringify(it)), id: uid('x'), start: t };
-      if (s.kind === 'audio') { b.in = it.in + local; it.out = it.in + local; it.fadeOut = 0; b.fadeIn = 0; } else { b.dur = it.dur - local; it.dur = local; }
-      const list = { text: p.texts, audio: p.audio, fx: p.effects }[s.kind];
-      list.push(b);
+      if (s.kind === 'over' && it.keys) {
+        const mid = placeAt(it, 'over', local);
+        b.keys = [{ t: 0, ...mid }, ...it.keys.filter((k) => k.t > local + 0.05).map((k) => ({ ...k, t: k.t - local }))];
+        it.keys = [...it.keys.filter((k) => k.t < local - 0.05), { t: local, ...mid }];
+      }
+      if (s.kind === 'over') { delete b.animIn; delete it.animOut; }
+      if (trims) { b.in = it.in + local; it.out = it.in + local; if (s.kind === 'audio') { it.fadeOut = 0; b.fadeIn = 0; } } else { b.dur = it.dur - local; it.dur = local; }
+      listFor(p, s.kind).push(b);
       select(s.kind, b.id);
     }
     changed();
@@ -430,7 +474,7 @@ const Edit = {
     const s = App.sel;
     if (!s) return;
     commit();
-    const list = { clip: p.clips, text: p.texts, audio: p.audio, fx: p.effects }[s.kind];
+    const list = listFor(p, s.kind);
     const i = list.findIndex((x) => x.id === s.id);
     if (i >= 0) list.splice(i, 1);
     if (s.kind === 'clip' && p.clips[0]) { delete p.clips[0].transition; delete p.clips[0].transitionType; }
@@ -444,10 +488,10 @@ const Edit = {
     if (!it) return;
     commit();
     const b = { ...JSON.parse(JSON.stringify(it)), id: uid('x') };
-    if (s.kind === 'clip') { p.clips.splice(p.clips.indexOf(it) + 1, 0, b); } else {
-      const len = s.kind === 'audio' ? it.out - it.in : it.dur;
+    if (s.kind === 'clip') { delete b.lock; p.clips.splice(p.clips.indexOf(it) + 1, 0, b); } else {
+      const len = lenOf(s.kind, it);
       b.start = it.start + len;
-      ({ text: p.texts, audio: p.audio, fx: p.effects })[s.kind].push(b);
+      listFor(p, s.kind).push(b);
     }
     select(s.kind, b.id);
     changed();
@@ -473,19 +517,26 @@ const Edit = {
   let start = null;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const ang = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+  // The selected thing as it looks right now (part-way between keyframes, maybe).
+  const grab = () => {
+    const it = selected();
+    if (!it) return null;
+    const k = App.sel.kind;
+    const o = JSON.parse(JSON.stringify(it));
+    return k === 'clip' || k === 'over' ? { ...o, ...placeAt(it, k, clamp(App.player.t - startOf(App.p, k, it), 0, lenOf(k, it))) } : o;
+  };
   el.addEventListener('pointerdown', (e) => {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     el.setPointerCapture(e.pointerId);
-    const it = selected();
     const canvas = $('.preview-canvas');
-    start = { moved: false, it: it ? JSON.parse(JSON.stringify(it)) : null, pts: new Map([...pts].map(([k, v]) => [k, { ...v }])), rect: canvas ? canvas.getBoundingClientRect() : null, snapped: false };
+    start = { moved: false, it: grab(), pts: new Map([...pts].map(([k, v]) => [k, { ...v }])), rect: canvas ? canvas.getBoundingClientRect() : null, snapped: false };
   });
   el.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId) || !start) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const it = selected();
     const s = App.sel;
-    if (!it || !start.it || !start.rect || !s || (s.kind !== 'clip' && s.kind !== 'text')) return;
+    if (!it || !start.it || !start.rect || !s || !['clip', 'text', 'over'].includes(s.kind)) return;
     const P = [...pts.values()];
     const S = [...start.pts.values()];
     if (!S.length) return;
@@ -493,17 +544,27 @@ const Edit = {
     if (!start.moved && moved < 6 && P.length < 2) return;
     if (!start.moved) { start.moved = true; commit(); App.player.pause(); }
     const R = start.rect;
+    const put = (v) => setPlace(it, s.kind, clamp(App.player.t - startOf(App.p, s.kind, it), 0, lenOf(s.kind, it)), v);
+    const turn = (A, B) => {
+      const r = Math.round(((start.it.rot || 0) + ((ang(A[0], A[1]) - ang(B[0], B[1])) * 180) / Math.PI) * 10) / 10;
+      return Math.abs(r % 90) < 3 || Math.abs(r % 90) > 87 ? Math.round(r / 90) * 90 : r; // settles on straight
+    };
     if (s.kind === 'clip') {
       if (P.length >= 2 && S.length >= 2) {
         const k = dist(P[0], P[1]) / Math.max(10, dist(S[0], S[1]));
-        it.zoom = clamp((start.it.zoom || 1) * k, 0.2, 6);
-        it.rot = Math.round(((start.it.rot || 0) + ((ang(P[0], P[1]) - ang(S[0], S[1])) * 180) / Math.PI) * 10) / 10;
-        if (Math.abs(it.rot % 90) < 3) it.rot = Math.round(it.rot / 90) * 90; // settles on straight
+        put({ zoom: clamp((start.it.zoom || 1) * k, 0.2, 6), rot: turn(P, S) });
       } else {
-        it.x = (start.it.x || 0) + (P[0].x - S[0].x) / R.width;
-        it.y = (start.it.y || 0) + (P[0].y - S[0].y) / R.height;
-        if (Math.abs(it.x) < 0.015) it.x = 0;
-        if (Math.abs(it.y) < 0.015) it.y = 0;
+        const x = (start.it.x || 0) + (P[0].x - S[0].x) / R.width;
+        const y = (start.it.y || 0) + (P[0].y - S[0].y) / R.height;
+        put({ x: Math.abs(x) < 0.015 ? 0 : x, y: Math.abs(y) < 0.015 ? 0 : y });
+      }
+    } else if (s.kind === 'over') {
+      if (P.length >= 2 && S.length >= 2) {
+        put({ w: clamp(start.it.w * (dist(P[0], P[1]) / Math.max(10, dist(S[0], S[1]))), 0.04, 3), rot: turn(P, S) });
+      } else {
+        const x = clamp(start.it.x + (P[0].x - S[0].x) / R.width, -0.3, 1.3);
+        const y = clamp(start.it.y + (P[0].y - S[0].y) / R.height, -0.3, 1.3);
+        put({ x: Math.abs(x - 0.5) < 0.015 ? 0.5 : x, y: Math.abs(y - 0.5) < 0.015 ? 0.5 : y });
       }
     } else if (s.kind === 'text') {
       if (P.length >= 2 && S.length >= 2) {
@@ -521,8 +582,7 @@ const Edit = {
       start = null;
     } else if (start) {
       start.pts = new Map([...pts].map(([k, v]) => [k, { ...v }]));
-      const it = selected();
-      if (it) start.it = JSON.parse(JSON.stringify(it));
+      start.it = grab() || start.it;
     }
   };
   el.addEventListener('pointerup', end);
@@ -549,6 +609,7 @@ $('#homeAutoCut').addEventListener('click', () => Sheets.autocut(true));
   if (!AppPlugin) return;
   AppPlugin.addListener('backButton', () => {
     if (!$('#busy').hidden) return;
+    if (Voice.box) return;
     if (!$('#sheet').hidden) { closeSheet(); return; }
     if (App.sel) { select(null); return; }
     if (!$('#editor').hidden) { goHome(); return; }
@@ -561,7 +622,11 @@ $('#homeSettings').addEventListener('click', () => {
     const box = h('input', { type: 'checkbox', role: 'switch' });
     try { box.checked = localStorage.getItem('snippy.opening') !== 'false'; } catch { box.checked = true; }
     box.addEventListener('change', () => { try { localStorage.setItem('snippy.opening', String(box.checked)); } catch { /* not kept */ } });
-    body.append(h('label', { class: 'switch-row' }, h('span', null, 'Opening animation', h('small', null, 'Plays when you open Snippy')), box));
+    const lite = h('input', { type: 'checkbox', role: 'switch' });
+    lite.checked = Previews.on();
+    lite.addEventListener('change', () => { try { localStorage.setItem('snippy.lightPreview', String(lite.checked)); } catch { /* not kept */ } Previews.start(); });
+    body.append(h('label', { class: 'switch-row' }, h('span', null, 'Opening animation', h('small', null, 'Plays when you open Snippy')), box),
+      h('label', { class: 'switch-row' }, h('span', null, 'Smooth previews', h('small', null, 'Makes a small copy of big videos while you edit. Exports still use the full-quality originals.')), lite));
   });
 });
 

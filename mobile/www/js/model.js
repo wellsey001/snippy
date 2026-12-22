@@ -8,7 +8,11 @@
 //   texts:   [{ id, text, start, dur, size, position, offsetY, color, font, anim, out, loop, wordFx, hlColor, highlight, box, caps, words, kind }],
 //   audio:   [{ id, mediaId, start, in, out, volume, fadeIn, fadeOut }],
 //   effects: [{ id, effect, start, dur, k }],
+//   overlays: [{ id, mediaId | emoji, start, in, out, x, y (centre, shares of the frame), w (share of its width), rot, opacity, volume }],
+//   duck, duckTo (music dips under talking)
 // }
+// clips and overlays may have keys: [{ t (from its start), and its place at that moment }], and lock.
+// A clip's ramp is its speed at evenly spaced points through it (the same as the desktop app's).
 
 const ASPECTS = {
   '9:16': { name: 'TikTok, Reels, Shorts', w: 9, h: 16 },
@@ -44,10 +48,52 @@ const TRANSITIONS = [
 ];
 
 function newProject(aspect = '9:16') {
-  return { id: uid('p'), name: 'My video', aspect, bg: 'blur', media: [], clips: [], texts: [], audio: [], effects: [], created: Date.now(), updated: Date.now() };
+  return { id: uid('p'), name: 'My video', aspect, bg: 'blur', media: [], clips: [], texts: [], audio: [], effects: [], overlays: [], created: Date.now(), updated: Date.now() };
 }
 
-const clipLen = (c) => Math.max(0.05, (c.out - c.in) / (c.speed || 1));
+// Speed curves: the same maths as the desktop app (shared/plans.js).
+const hasRamp = (c) => Boolean(c.ramp && c.ramp.length > 1 && c.out > c.in);
+const rampCache = new Map();
+function rampOf(c) {
+  if (!hasRamp(c)) return null;
+  const key = `${c.ramp.join()}|${(c.out - c.in).toFixed(5)}`;
+  if (!rampCache.has(key)) { if (rampCache.size > 300) rampCache.clear(); rampCache.set(key, rampSegs(c.ramp, c.out - c.in)); }
+  return rampCache.get(key);
+}
+const clipLen = (c) => { const r = rampOf(c); return Math.max(0.05, r ? rampLength(r) : (c.out - c.in) / (c.speed || 1)); };
+// Seconds into the file at clip time u, the speed there, and back again.
+const srcAt = (c, u) => { const r = rampOf(c); return c.in + (r ? rampSrcAt(r, u) : u * (c.speed || 1)); };
+const speedAt = (c, u) => { const r = rampOf(c); return r ? rampSpeedAt(r, u) : c.speed || 1; };
+const timeAtSrc = (c, src) => { const r = rampOf(c); return r ? rampTimeAt(r, clamp(src - c.in, 0, c.out - c.in)) : (src - c.in) / (c.speed || 1); };
+// Its overall speed: footage used ÷ time on screen.
+const meanSpeed = (c) => (c.out - c.in) / clipLen(c);
+
+// ---------- keyframes: where a clip or overlay is at chosen moments, moving smoothly between them
+const KEY_PROPS = { clip: { zoom: 1, x: 0, y: 0, rot: 0 }, over: { x: 0.5, y: 0.5, w: 0.4, rot: 0, opacity: 1 } };
+function placeAt(it, kind, u) {
+  const out = {};
+  const defs = KEY_PROPS[kind];
+  for (const k in defs) out[k] = it[k] ?? defs[k];
+  const K = it.keys;
+  if (!K || !K.length) return out;
+  let i = 0;
+  while (i < K.length - 1 && u >= K[i + 1].t) i++;
+  const a = K[i]; const b = K[i + 1];
+  const q = b && u > a.t ? kfEase((u - a.t) / Math.max(0.001, b.t - a.t)) : 0;
+  for (const k in defs) { const va = a[k] ?? out[k]; out[k] = q ? va + ((b[k] ?? out[k]) - va) * q : va; }
+  return out;
+}
+// Changes its place at clip time u: into the keyframe there (made if needed) once it has keyframes.
+function setPlace(it, kind, u, vals) {
+  if (!it.keys || !it.keys.length) { Object.assign(it, vals); return; }
+  const near = it.keys.find((k) => Math.abs(k.t - u) < 0.06);
+  if (near) Object.assign(near, vals);
+  else { it.keys.push({ t: Number(u.toFixed(3)), ...placeAt(it, kind, u), ...vals }); it.keys.sort((a, b) => a.t - b.t); }
+}
+const overLen = (o) => Math.max(0.05, o.out - o.in);
+const lenOf = (kind, x) => (kind === 'clip' ? clipLen(x) : kind === 'audio' || kind === 'over' ? x.out - x.in : x.dur);
+const listFor = (p, kind) => ({ clip: p.clips, text: p.texts, audio: p.audio, fx: p.effects, over: p.overlays || (p.overlays = []) })[kind];
+const startOf = (p, kind, x) => (kind === 'clip' ? clipStarts(p)[p.clips.indexOf(x)] || 0 : x.start);
 
 // How much clip i overlaps the one before it (its transition), kept to half of either clip.
 function overlapOf(p, i) {
@@ -84,7 +130,7 @@ function clipsAt(p, t, starts = clipStarts(p)) {
     const L = clipLen(c);
     if (t >= s - 1e-6 && t < s + L) {
       const u = t - s;
-      out.push({ i, clip: c, start: s, u, src: c.in + u * (c.speed || 1) });
+      out.push({ i, clip: c, start: s, u, src: srcAt(c, u) });
     }
   }
   if (!out.length && p.clips.length && t >= videoLen(p) - 1e-6) {

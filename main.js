@@ -13,6 +13,7 @@ const reframe = require('./reframe');
 const plans = require('./src/plans');
 const effects = require('./src/effects');
 const anims = require('./src/anims');
+const { mediaDate } = require('./src/media-date');
 const tts = require('./tts');
 const soundPack = require('./sound-pack');
 const tracker = require('./tracker');
@@ -660,6 +661,16 @@ ipcMain.handle('media:probe', async (_e, filePath) => {
     hasAudio: Boolean(a) && duration > 0,
     thumb: v ? await thumbnail(filePath, duration) : a ? await waveform(filePath) : null,
   };
+});
+
+// When a photo or video was taken (see src/media-date.js).
+ipcMain.handle('media:date', async (_e, filePath) => {
+  const fh = await fs.promises.open(filePath, 'r');
+  try {
+    const stat = await fh.stat();
+    const read = async (a, b) => { const buf = Buffer.alloc(Math.max(0, b - a)); const { bytesRead } = await fh.read(buf, 0, buf.length, a); return buf.subarray(0, bytesRead); };
+    return await mediaDate({ kind: IMAGE_EXT.test(filePath) ? 'image' : 'video', name: path.basename(filePath), size: stat.size, read, fileTime: stat.mtimeMs });
+  } finally { await fh.close(); }
 });
 
 // ---------- export

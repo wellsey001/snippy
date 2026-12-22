@@ -77,6 +77,13 @@ if (!man.includes('.Suite"')) {
   must(/<\/intent-filter>/.test(man), 'find the main activity in the manifest');
   man = man.replace('</intent-filter>', '</intent-filter>' + takes('SEND') + takes('SEND_MULTIPLE'));
 }
+// Long jobs keep going in the background: a foreground service with a progress notification.
+if (!man.includes('.WorkService"')) {
+  for (const p of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_DATA_SYNC', 'WAKE_LOCK', 'POST_NOTIFICATIONS']) {
+    if (!man.includes(`android.permission.${p}"`)) man = man.replace(/(\s*)<application/, `$1<uses-permission android:name="android.permission.${p}" />$1<application`);
+  }
+  man = man.replace('</application>', `    <service android:name="com.wellsey001.snippy.WorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>`);
+}
 fs.writeFileSync(manFile, man);
 
 // Version, from the main package.json (0.49.0 → versionCode 4900).

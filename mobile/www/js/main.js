@@ -10,10 +10,47 @@ const App = {
 };
 
 // ---------- busy window (long jobs)
+// On the phone, long jobs carry on when Snippy is minimised: KeepAwake shows a notification with the
+// progress and keeps the app (and its video decoding) running.
+const Keep = (() => {
+  const K = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAwake;
+  let on = false;      // the service is running
+  let gen = 0;         // bumps with every start, so a late stop can't end a newer job
+  let timer = null;
+  let title = '';
+  let last = 0;
+  return {
+    // Only for jobs that run a while: a quick one is done before the notification would be worth showing.
+    start(t, text) {
+      const k = K(); if (!k) return;
+      const g = ++gen;
+      title = t;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (g === gen) { on = true; k.start({ title: t, text }).catch(() => {}); } }, 1500);
+    },
+    update(p, text) {
+      const k = K(); if (!k || !on) return;
+      const now = Date.now(); if (now - last < 700) return; last = now;
+      k.update({ progress: p == null ? -1 : p, text: text || '' }).catch(() => {});
+    },
+    async stop() {
+      const k = K(); if (!k) return;
+      clearTimeout(timer);
+      const g = ++gen;
+      if (!on) return;
+      let away = false;
+      try { away = !(await k.visible()).visible; } catch { /* assume on screen */ }
+      if (g !== gen) return;
+      on = false;
+      k.stop({ done: away && !Busy.cancelled ? `${title}: done` : '' }).catch(() => {});
+    },
+  };
+})();
 const Busy = {
   cancelled: false,
   show(title, text = '', { cancel = true } = {}) {
     this.cancelled = false;
+    Keep.start(title, text);
     $('#busyTitle').textContent = title;
     $('#busyText').textContent = text;
     $('#busyBar').style.width = '0%';
@@ -23,8 +60,9 @@ const Busy = {
   update(p, text) {
     if (p != null) $('#busyBar').style.width = `${Math.round(clamp(p, 0, 1) * 100)}%`;
     if (text != null) $('#busyText').textContent = text;
+    Keep.update(p, text != null ? text : $('#busyText').textContent);
   },
-  hide() { $('#busy').hidden = true; },
+  hide() { $('#busy').hidden = true; Keep.stop(); },
 };
 $('#busyCancel').addEventListener('click', () => { Busy.cancelled = true; $('#busyText').textContent = 'Stopping…'; });
 

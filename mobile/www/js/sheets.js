@@ -628,3 +628,80 @@ async function cropSongs(ms) {
   }
   return out;
 }
+
+// ---------- choose the part of a longer video to use (Replace keeps the shot's length)
+// A window of fixed length slides along the new video. Gives back where it starts, or null.
+// need: seconds of the new video to use; shown: how long the shot is on screen (they differ with speed).
+Sheets.pickPart = function pickPart(m, need, init = 0, shown = need) {
+  return new Promise((resolve) => {
+    const dur = m.duration;
+    const st = { a: clamp(init, 0, Math.max(0, dur - need)), drag: null, grab: 0, playing: false };
+    const vid = h('video', { class: 'part-video', playsinline: true, muted: true, preload: 'auto' });
+    vid.muted = true;
+    Media.url(m.id).then((u) => { vid.src = u; vid.addEventListener('loadedmetadata', () => { vid.currentTime = st.a; }, { once: true }); });
+    const strip = h('div', { class: 'part-strip' });
+    const win = h('div', { class: 'part-window' }, h('span', { class: 'part-len' }, `${fmt(shown, true)}`));
+    strip.append(win);
+    const times = h('div', { class: 'crop-times' });
+    const playBtn = h('button', { class: 'btn crop-play', 'aria-label': 'Play this part', html: icon('play', 20) });
+    const card = h('div', { class: 'crop-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choose the part to use' },
+      h('div', { class: 'crop-head' },
+        h('button', { class: 'icon-btn', 'aria-label': 'Cancel', html: icon('close', 22), onClick: () => done(null) }),
+        h('h3', null, 'Choose the part'),
+        h('span', { style: { width: '40px' } })),
+      h('p', { class: 'hint crop-name' }, m.name),
+      vid,
+      h('div', { class: 'crop-wrap' }, strip),
+      h('div', { class: 'crop-row' }, times, playBtn),
+      h('p', { class: 'hint' }, `The shot stays ${fmt(shown, true)} long. Slide the box to the part of the new video you want.`),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', onClick: () => done(null) }, 'Cancel'),
+        h('button', { class: 'btn primary', onClick: () => done(st.a) }, h('span', { html: icon('swap', 18) }), 'Replace')));
+    const box = h('div', { class: 'crop-screen' }, h('div', { class: 'sheet-scrim' }), card);
+    document.body.append(box);
+    $('#toast').hidden = true;
+    hydrateIcons(box);
+
+    // The filmstrip behind the box.
+    const fill = (frames) => {
+      for (const el of [...strip.querySelectorAll('i')]) el.remove();
+      frames.forEach((src) => strip.insertBefore(h('i', { style: { backgroundImage: `url(${src})` } }), win));
+    };
+    fill(m.strip && m.strip.length ? m.strip : m.thumb ? [m.thumb] : []);
+    Media.strip(m).then((f) => { if (f && f.length) fill(f); }).catch(() => {});
+
+    function sync(seek = true) {
+      st.a = clamp(st.a, 0, Math.max(0, dur - need));
+      win.style.left = `${(st.a / dur) * 100}%`;
+      win.style.width = `${Math.min(100, (need / dur) * 100)}%`;
+      times.innerHTML = '';
+      times.append(h('b', null, `${fmt(st.a, true)} \u2013 ${fmt(st.a + need, true)}`), h('small', null, `of ${fmt(dur, true)}`));
+      if (seek && vid.readyState >= 1 && !st.playing) vid.currentTime = st.a;
+    }
+    function play() { vid.currentTime = st.a; vid.play().then(() => { st.playing = true; playBtn.innerHTML = icon('pause', 20); }).catch(() => {}); }
+    function stop() { vid.pause(); st.playing = false; playBtn.innerHTML = icon('play', 20); }
+    playBtn.addEventListener('click', () => (st.playing ? stop() : play()));
+    vid.addEventListener('timeupdate', () => { if (st.playing && vid.currentTime >= st.a + need) { stop(); vid.currentTime = st.a; } });
+
+    const xToT = (cx) => { const r = strip.getBoundingClientRect(); return ((cx - r.left) / r.width) * dur; };
+    strip.addEventListener('pointerdown', (e) => {
+      const t = xToT(e.clientX);
+      // Grab the box where it was touched; touching outside it moves it there first.
+      if (t < st.a || t > st.a + need) { st.a = t - need / 2; sync(); }
+      st.drag = true; st.grab = t - st.a;
+      if (st.playing) stop();
+      strip.setPointerCapture(e.pointerId);
+    });
+    strip.addEventListener('pointermove', (e) => { if (!st.drag) return; st.a = xToT(e.clientX) - st.grab; sync(); });
+    const up = () => { if (st.drag) buzz(); st.drag = null; };
+    strip.addEventListener('pointerup', up);
+    strip.addEventListener('pointercancel', up);
+
+    function done(v) {
+      vid.pause(); vid.removeAttribute('src'); vid.load();
+      box.remove();
+      resolve(v);
+    }
+    sync(false);
+  });
+};

@@ -257,3 +257,10 @@ textarea.input:focus, input.input:focus { border-color: var(--accent); }
 .stuck-row > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .stuck-row small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item.clip.problem { outline: 3px solid #f87171; outline-offset: -1px; box-shadow: 0 0 14px rgba(248, 113, 113, .7); }
+
+/* Choose the part of a longer video (Replace) */
+.part-video { display: block; width: 100%; height: 30vh; max-height: 260px; object-fit: contain; background: #000; border-radius: 14px; margin-bottom: 12px; }
+.part-strip { position: relative; display: flex; height: 64px; border-radius: 10px; overflow: hidden; touch-action: none; background: #000; }
+.part-strip i { flex: 1; background: center / cover no-repeat; opacity: .55; }
+.part-window { position: absolute; top: 0; bottom: 0; border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 999px rgba(8, 6, 16, .45), 0 0 18px rgba(217, 70, 239, .6); display: grid; place-items: end center; min-width: 14px; }
+.part-len { font-size: 11px; font-weight: 800; background: rgba(0, 0, 0, .6); padding: 1px 6px; border-radius: 6px; margin-bottom: 3px; }

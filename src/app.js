@@ -7419,6 +7419,93 @@ function editEntries(several) {
 
 function splitHere(t) { seek(t); splitAtPlayhead(); }
 
+// ---------- choose the part of a longer video to use (Replace keeps the shot's length)
+// A box of fixed length slides along the new video's filmstrip. Gives back where it starts, or null.
+function pickPartDialog(m, need, init = 0, shown = need) {
+  return new Promise((resolve) => {
+    const dur = m.duration;
+    const st = { a: clamp(init, 0, Math.max(0, dur - need)), drag: false, grab: 0, playing: false };
+    const vid = h('video', { class: 'part-video', preload: 'auto' });
+    vid.muted = false;
+    vid.src = srcFor(m);
+    vid.addEventListener('loadedmetadata', () => { vid.currentTime = st.a; }, { once: true });
+    const strip = h('div', { class: 'part-strip' });
+    const win = h('div', { class: 'part-window' }, h('span', { class: 'part-len' }, fmt(shown)));
+    strip.append(win);
+    const times = h('span', { class: 'crop-len' });
+    const playBtn = h('button', { class: 'btn crop-play', title: 'Play this part (Space)' }, 'Play');
+    const card = h('div', { class: 'modal-card crop-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'partTitle' },
+      h('h2', { id: 'partTitle' }, `Choose the part of ${m.name}`),
+      h('p', { class: 'hint' }, `The shot stays ${fmt(shown)} long. Drag the box to the part of the new video you want.`),
+      vid,
+      h('div', { class: 'crop-wrap' }, strip),
+      h('div', { class: 'crop-row' }, times, h('span', { class: 'grow' }), playBtn),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', onClick: () => done(null) }, 'Cancel'),
+        h('span', { class: 'grow' }),
+        h('button', { class: 'btn primary', onClick: () => done(st.a) }, 'Replace')));
+    const modal = h('div', { class: 'modal crop-modal' }, card);
+    document.body.append(modal);
+
+    // The filmstrip: frames grabbed from the new video in the background.
+    (async () => {
+      const g = document.createElement('video');
+      g.muted = true; g.preload = 'auto'; g.src = srcFor(m);
+      try {
+        await new Promise((r, j) => { g.onloadeddata = r; g.onerror = j; });
+        const n = 12;
+        const c = document.createElement('canvas');
+        c.height = 64; c.width = Math.round(64 * (g.videoWidth / g.videoHeight || 0.56));
+        for (let i = 0; i < n && modal.isConnected; i++) {
+          g.currentTime = ((i + 0.5) / n) * dur;
+          await new Promise((r) => { g.onseeked = r; setTimeout(r, 1500); });
+          c.getContext('2d').drawImage(g, 0, 0, c.width, c.height);
+          strip.insertBefore(h('i', { style: `background-image:url(${c.toDataURL('image/jpeg', 0.6)})` }), win);
+        }
+      } catch { if (m.thumb) strip.insertBefore(h('i', { style: `background-image:url(${m.thumb})` }), win); }
+      g.removeAttribute('src'); g.load();
+    })();
+
+    function sync(seek = true) {
+      st.a = clamp(st.a, 0, Math.max(0, dur - need));
+      win.style.left = `${(st.a / dur) * 100}%`;
+      win.style.width = `${Math.min(100, (need / dur) * 100)}%`;
+      times.textContent = `${fmt(st.a)} – ${fmt(st.a + need)} of ${fmt(dur)}`;
+      if (seek && vid.readyState >= 1 && !st.playing) vid.currentTime = st.a;
+    }
+    const play = () => { vid.currentTime = st.a; vid.play().then(() => { st.playing = true; playBtn.textContent = 'Stop'; }).catch(() => {}); };
+    const stop = () => { vid.pause(); st.playing = false; playBtn.textContent = 'Play'; };
+    playBtn.addEventListener('click', () => (st.playing ? stop() : play()));
+    vid.addEventListener('timeupdate', () => { if (st.playing && vid.currentTime >= st.a + need) { stop(); vid.currentTime = st.a; } });
+    const xToT = (cx) => { const r = strip.getBoundingClientRect(); return ((cx - r.left) / r.width) * dur; };
+    strip.addEventListener('pointerdown', (e) => {
+      const t = xToT(e.clientX);
+      if (t < st.a || t > st.a + need) { st.a = t - need / 2; sync(); }
+      st.drag = true; st.grab = t - st.a;
+      if (st.playing) stop();
+      strip.setPointerCapture(e.pointerId);
+    });
+    strip.addEventListener('pointermove', (e) => { if (st.drag) { st.a = xToT(e.clientX) - st.grab; sync(); } });
+    strip.addEventListener('pointerup', () => { st.drag = false; });
+    const onKey = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); done(null); }
+      else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); done(st.a); }
+      else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (st.playing) stop(); else play(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); st.a += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 0.1); sync(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    function done(v) {
+      window.removeEventListener('keydown', onKey, true);
+      vid.pause(); vid.removeAttribute('src'); vid.load();
+      modal.remove();
+      resolve(v);
+    }
+    sync(false);
+    setTimeout(() => card.querySelector('.btn.primary').focus(), 50);
+  });
+}
+
 // ---------- replace a clip or overlay with another video or photo
 // Keeps its place, length and everything done to it (effects, look, speed, motion, animations,
 // transition, keyframes). A video starts from the same point if it's long enough, otherwise from the
@@ -7444,6 +7531,12 @@ async function replaceMedia(kind, x) {
   const oldName = (mediaById(x.mediaId) || {}).name || 'the clip';
   const need = x.out - x.in; // source seconds the shot uses (its length, before speed)
   const shown = kind === 'clip' ? clipLen(x) : need; // how long it's on screen
+  // A longer video: choose which part of it, the length staying the same.
+  let from = null;
+  if (!isImage(m) && m.duration > need + 0.05) {
+    from = await pickPartDialog(m, need, x.in + need <= m.duration ? x.in : 0, shown);
+    if (from == null) return;
+  }
   commit();
   x.mediaId = m.id;
   let shorter = false;
@@ -7452,7 +7545,7 @@ async function replaceMedia(kind, x) {
     x.in = 0;
     x.out = kind === 'clip' ? shown * spd(x) : need;
   } else if (m.duration >= need) {
-    x.in = x.in + need <= m.duration ? x.in : 0;
+    x.in = from != null ? from : 0;
     x.out = x.in + need;
   } else {
     x.in = 0;

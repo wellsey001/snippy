@@ -378,11 +378,17 @@ const Edit = {
     const old = Media.get(c.mediaId);
     const need = c.out - c.in; // source seconds the shot uses
     const shown = clipLen(c); // how long it's on screen
+    // A longer video: choose which part of it, the length staying the same.
+    let from = null;
+    if (m.kind === 'video' && m.duration > need + 0.05) {
+      from = await Sheets.pickPart(m, need, c.in + need <= m.duration ? c.in : 0, shown);
+      if (from == null) return;
+    }
     commit();
     c.mediaId = m.id;
     let shorter = false;
     if (m.kind === 'image') { c.in = 0; c.out = shown * (c.speed || 1); } // the speed stays, for when a video goes back in
-    else if (m.duration >= need) { c.in = c.in + need <= m.duration ? c.in : 0; c.out = c.in + need; }
+    else if (m.duration >= need) { c.in = from != null ? from : 0; c.out = c.in + need; }
     else { c.in = 0; c.out = m.duration; shorter = true; }
     if (p.problemMedia && old && p.problemMedia === old.id) delete p.problemMedia;
     if (m.kind === 'video') Media.strip(m).then(() => Timeline.render());

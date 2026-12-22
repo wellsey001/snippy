@@ -448,10 +448,12 @@ const field_ = field;
 // Gives back the media to use: a cropped copy, the song as it is, or null if left out.
 const CROP_MIN_LEN = 6; // shorter sounds are added as they are
 
-Sheets.cropSong = function cropSong(m) {
+// opts (for Auto edit): title, hint, whole and crop labels, init { a, b }, keep (the song stays as it is: a
+// crop gives { a, b } back instead of a copy, and nothing is let go).
+Sheets.cropSong = function cropSong(m, opts = {}) {
   return new Promise((resolve) => {
     const dur = m.duration;
-    const st = { a: 0, b: dur, t: 0, playing: false, drag: null, peaks: null };
+    const st = { a: opts.init ? opts.init.a : 0, b: opts.init ? opts.init.b : dur, t: 0, playing: false, drag: null, peaks: null };
     const audio = new Audio();
     Media.url(m.id).then((u) => { audio.src = u; });
     const cv = h('canvas', { class: 'crop-wave', 'aria-label': 'The song. Drag the white handles to choose the part to use.' });
@@ -460,17 +462,17 @@ Sheets.cropSong = function cropSong(m) {
     const lenChips = h('div', { class: 'chips' }, [15, 30, 60].filter((n) => n < dur - 0.5).map((n) => h('button', { class: 'chip', onClick: () => { st.b = Math.min(dur, st.a + n); if (st.b - st.a < n) st.a = Math.max(0, st.b - n); sync(); if (st.playing) play(st.a); } }, `${n} s`)));
     const card = h('div', { class: 'crop-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Crop ${m.name}` },
       h('div', { class: 'crop-head' },
-        h('button', { class: 'icon-btn', 'aria-label': 'Don\u2019t add it', html: icon('close', 22), onClick: () => done(null) }),
-        h('h3', null, 'Crop the song'),
+        h('button', { class: 'icon-btn', 'aria-label': opts.keep ? 'Cancel' : 'Don\u2019t add it', html: icon('close', 22), onClick: () => done(null) }),
+        h('h3', null, opts.title || 'Crop the song'),
         h('span', { style: { width: '40px' } })),
       h('p', { class: 'hint crop-name' }, m.name),
       h('div', { class: 'crop-wrap' }, cv),
       h('div', { class: 'crop-row' }, times, playBtn),
       lenChips,
-      h('p', { class: 'hint' }, 'Drag the handles to keep just the part you want. Tap the song to listen from there.'),
+      h('p', { class: 'hint' }, opts.hint || 'Drag the handles to keep just the part you want. Tap the song to listen from there.'),
       h('div', { class: 'btn-row' },
-        h('button', { class: 'btn', onClick: () => done('whole') }, 'Whole song'),
-        h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, h('span', { html: icon('cut', 18) }), 'Crop')));
+        h('button', { class: 'btn', onClick: () => done('whole') }, opts.whole || 'Whole song'),
+        h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, h('span', { html: icon('cut', 18) }), opts.crop || 'Crop')));
     const box = h('div', { class: 'crop-screen' }, h('div', { class: 'sheet-scrim' }), card);
     document.body.append(box);
     hydrateIcons(box);
@@ -574,6 +576,7 @@ Sheets.cropSong = function cropSong(m) {
       audio.removeAttribute('src');
       window.removeEventListener('resize', size);
       if (v && typeof v === 'object' && v.a <= 0.05 && v.b >= dur - 0.05) v = 'whole';
+      if (opts.keep) { box.remove(); resolve(v); return; }
       if (v && typeof v === 'object') {
         Busy.show('Cropping', m.name, { cancel: false });
         try {

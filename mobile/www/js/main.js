@@ -95,7 +95,7 @@ async function saveProject() {
   const p = App.p;
   if (!p) return;
   p.updated = Date.now();
-  p.media = [...new Set([...p.clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId), ...(p.autoPicks || []).filter((id) => Media.get(id))])];
+  p.media = [...new Set([...p.clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId), ...(p.autoPicks || []).filter((id) => Media.get(id)), ...[p.autoSong, p.autoPartId].filter((id) => id && Media.get(id))])];
   const first = p.clips[0] && Media.get(p.clips[0].mediaId);
   try {
     await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: p.updated, thumb: first ? first.thumb : null, length: videoLen(p), data: p });

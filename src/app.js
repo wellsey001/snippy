@@ -315,7 +315,8 @@ function parseClock(text) {
   return parts.reduce((acc, x) => acc * 60 + x, 0);
 }
 
-function cropAudioDialog(info, init = null) {
+// opts (for Auto edit): title, hint, cancel, whole and crop button labels; the whole-song button always shows.
+function cropAudioDialog(info, init = null, opts = {}) {
   return new Promise((resolve) => {
     const dur = info.duration;
     const st = { a: init ? init.a : 0, b: init ? init.b : dur, levels: null, drag: null, playing: false, t: init ? init.a : 0 };
@@ -332,17 +333,17 @@ function cropAudioDialog(info, init = null) {
       onClick: () => { st.b = Math.min(dur, st.a + n); if (st.b - st.a < n) st.a = Math.max(0, st.b - n); sync(); },
     }, `${n}s`));
     const card = h('div', { class: 'modal-card crop-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cropTitle' },
-      h('h2', { id: 'cropTitle' }, init ? `Crop ${info.name}` : `Crop ${info.name} before adding it?`),
-      h('p', { class: 'hint' }, 'Drag the handles (or type the times) to keep just the part you want. Click the waveform to listen from there.'),
+      h('h2', { id: 'cropTitle' }, opts.title || (init ? `Crop ${info.name}` : `Crop ${info.name} before adding it?`)),
+      h('p', { class: 'hint' }, opts.hint || 'Drag the handles (or type the times) to keep just the part you want. Click the waveform to listen from there.'),
       h('div', { class: 'crop-wrap' }, cv),
       h('div', { class: 'crop-row' },
         h('label', {}, 'Start ', startIn), h('label', {}, 'End ', endIn), lenOut,
         h('span', { class: 'grow' }), ...lens, playBtn),
       h('div', { class: 'modal-actions' },
-        h('button', { class: 'btn', onClick: () => done(null) }, init ? 'Cancel' : 'Don\'t add it'),
+        h('button', { class: 'btn', onClick: () => done(null) }, opts.cancel || (init ? 'Cancel' : 'Don\'t add it')),
         h('span', { class: 'grow' }),
-        init ? null : h('button', { class: 'btn', onClick: () => done('whole') }, 'Use the whole song'),
-        h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, init ? 'Crop' : 'Crop and add')));
+        init && !opts.whole ? null : h('button', { class: 'btn', onClick: () => done('whole') }, opts.whole || 'Use the whole song'),
+        h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, opts.crop || (init ? 'Crop' : 'Crop and add'))));
     const modal = h('div', { class: 'modal crop-modal' }, card);
     document.body.append(modal);
 
@@ -6730,7 +6731,11 @@ function serialize() {
     app: 'snippy',
     version: 1,
     aspect: state.aspect,
-    media: state.media.map((m) => (m.cropOf ? { id: m.id, path: m.path, cropOf: { path: m.cropOf.path, name: m.cropOf.name, duration: m.cropOf.duration, a: m.cropOf.a, b: m.cropOf.b } } : { id: m.id, path: m.path })),
+    media: state.media.map((m) => ({
+      id: m.id, path: m.path,
+      cropOf: m.cropOf ? { path: m.cropOf.path, name: m.cropOf.name, duration: m.cropOf.duration, a: m.cropOf.a, b: m.cropOf.b } : undefined,
+      autoOf: m.autoOf || undefined, autoPart: m.autoPart || undefined,
+    })),
     clips: state.clips,
     texts: state.texts,
     audio: state.audio,
@@ -6853,6 +6858,8 @@ async function openProject(file, opts = {}) {
   for (const ref of data.media || []) {
     if (!infos[ref.id]) continue;
     const m = { ...infos[ref.id], id: ref.id };
+    if (ref.autoOf) m.autoOf = ref.autoOf;
+    if (ref.autoPart) m.autoPart = ref.autoPart;
     state.media.push(m);
     loadLevels(m);
     queueProxy(m);
@@ -9111,7 +9118,7 @@ async function acGo(reshuffle = false, preset = null) {
   ac.busy = true;
   ac.cancel = false;
   acInternal = true;
-  if (!reshuffle) ac.before = snapshot();
+  if (!reshuffle) ac.before = (preset && preset.before) || snapshot();
   const undoLen = undoStack.length;
   const win = jobWindow('AutoCut', () => { ac.cancel = true; window.api.cancelCaptions(); if (window.api.cancelMatch) window.api.cancelMatch(); });
   try {
@@ -9174,15 +9181,49 @@ async function autoEdit() {
   const visual = state.media.filter((m) => m.kind !== 'audio');
   if (!visual.length) { toast('Add your videos and photos first, then press Auto edit'); return; }
   const longest = (list) => list.filter(Boolean).sort((x, y) => y.duration - x.duration)[0] || null;
-  const song = longest(state.audio.map((a) => mediaById(a.mediaId)).filter((m) => m && m.kind === 'audio'))
+  let song = longest(state.audio.map((a) => mediaById(a.mediaId)).filter((m) => m && m.kind === 'audio'))
     || longest(state.media.filter((m) => m.kind === 'audio' && m.duration > 8));
+  // A part made by an earlier Auto edit: offer the song it came from again.
+  if (song && song.autoOf && mediaById(song.autoOf)) song = mediaById(song.autoOf);
+  // How long: the whole song, or just a part of it.
+  if (song && song.duration >= CROP_MIN_LEN) {
+    const last = song.autoPart;
+    const res = await cropAudioDialog(song, last || { a: 0, b: song.duration }, {
+      title: 'Auto edit: how long?',
+      hint: `Use the whole of ${song.name}, or drag the handles to cut the video to just part of it. Click the waveform to listen.`,
+      cancel: 'Cancel', whole: `The whole song (${fmtShort(Math.round(song.duration))})`, crop: 'Use this part',
+    });
+    if (!res) return;
+    if (res === 'whole') delete song.autoPart;
+    else {
+      song.autoPart = res;
+      const same = (m) => m.autoOf === song.id && Math.abs(m.cropOf.a - res.a) < 0.05 && Math.abs(m.cropOf.b - res.b) < 0.05;
+      let part = state.media.find((m) => m.autoOf && m.cropOf && same(m));
+      if (!part) {
+        try {
+          const info = await cropAudioFile({ path: song.path, url: song.url, name: song.name, duration: song.duration }, res.a, res.b);
+          part = { id: newId('m'), ...info, autoOf: song.id };
+          state.media.push(part);
+          loadLevels(part);
+          markDirty();
+        } catch (err) { toast(`Couldn't cut the song, so all of it is used: ${cleanError(err)}`); part = null; }
+      }
+      if (part) song = part;
+    }
+  }
   const footage = visual.reduce((n, m) => n + (isImage(m) ? PHOTO_LEN : m.duration), 0);
   const muted = trackGain('video') === 0;
+  // Only the version of the song being used stays on the audio track (Undo brings back how it was).
+  const before = snapshot();
+  if (song) {
+    const root = song.autoOf || song.id;
+    state.audio = state.audio.filter((a) => { const m = mediaById(a.mediaId); return !m || (m.id !== root && m.autoOf !== root); });
+  }
   const music = song ? song.id : (!muted && visual.some((m) => m.hasAudio && !isImage(m)) ? 'clip' : '');
   const ok = await acGo(false, {
     kind: 'montage', picks: visual.map((m) => m.id), title: '', captions: false, bed: false, ask: null,
     maxLen: song ? Math.round(Math.min(song.duration, Math.max(8, footage)) * 10) / 10 : 0,
-    seed: Math.floor(Math.random() * 1e6), music, keepClipSound: !muted, autoEdit: true,
+    seed: Math.floor(Math.random() * 1e6), music, keepClipSound: !muted, autoEdit: true, before,
   });
   if (ok) toast(`Auto edit made ${ac.variants.length} versions. Pick one above the timeline, or Undo to go back.`);
 }

@@ -206,7 +206,31 @@ async function autoEdit() {
   const visual = ids.map(Media.get).filter((m) => m && m.kind !== 'audio');
   if (!visual.length) { toast('Add your videos and photos first, then tap Auto edit'); return; }
   const songs = p.audio.map((a) => Media.get(a.mediaId)).filter((m) => m && m.kind === 'audio').sort((x, y) => y.duration - x.duration);
-  const song = songs[0] || null;
+  // The song an earlier Auto edit took a part of comes back, so its whole length can be picked again.
+  const full = (p.autoSong && Media.get(p.autoSong)) || songs[0] || null;
+  let song = full;
+  // How long: the whole song, or just a part of it.
+  if (full && full.duration >= CROP_MIN_LEN) {
+    const res = await Sheets.cropSong(full, {
+      keep: true, init: p.autoPart || null, title: 'Auto edit: how long?',
+      hint: 'Use the whole song, or drag the handles to cut the video to just part of it. Tap the song to listen.',
+      whole: `Whole song (${fmt(full.duration)})`, crop: 'Use this part',
+    });
+    if (!res) return;
+    const oldPart = p.autoPartId && Media.get(p.autoPartId);
+    if (res === 'whole') delete p.autoPart;
+    else {
+      p.autoPart = res;
+      const same = oldPart && oldPart.cropOf && Math.abs(oldPart.cropOf.a - res.a) < 0.05 && Math.abs(oldPart.cropOf.b - res.b) < 0.05;
+      if (same) song = oldPart;
+      else {
+        Busy.show('Cutting the song', full.name, { cancel: false });
+        try { song = await Media.cropped(full, res.a, res.b); } catch (err) { toast(`Couldn\u2019t cut the song, so all of it is used: ${err.message}`, 4000); } finally { Busy.hide(); }
+      }
+    }
+    p.autoSong = full.id;
+    p.autoPartId = song !== full ? song.id : undefined;
+  }
   // Everything it can choose from is remembered, so the next tap can use clips this one left out.
   p.autoPicks = visual.map((m) => m.id);
   const k = ((p.autoStyle ?? -1) + 1) % AUTO_EDIT_STYLES.length;
@@ -217,5 +241,6 @@ async function autoEdit() {
   }, p);
   App.p.autoStyle = k;
   App.p.autoPicks = p.autoPicks;
+  for (const key of ['autoSong', 'autoPart', 'autoPartId']) if (p[key] !== undefined) App.p[key] = p[key]; else delete App.p[key];
   saveProject();
 }

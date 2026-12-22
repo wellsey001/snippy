@@ -36,7 +36,7 @@ const Exporter = {
       const vol = p.muteClips ? 0 : (c.volume ?? 1);
       const m = Media.get(c.mediaId);
       if (!m || m.kind !== 'video' || vol <= 0) continue;
-      const buf = await Media.audioBuffer(m);
+      const buf = await Media.soundOf(c);
       if (!buf) continue;
       const s = starts[i];
       const L = clipLen(c);
@@ -80,7 +80,7 @@ const Exporter = {
     for (const a of p.audio) {
       const m = Media.get(a.mediaId);
       if (!m) continue;
-      const buf = await Media.audioBuffer(m);
+      const buf = await Media.soundOf(a);
       if (!buf) continue;
       const len = Math.min(a.out - a.in, total - a.start);
       if (len <= 0) continue;

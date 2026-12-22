@@ -76,6 +76,7 @@ function changed({ save = true, timeline = true } = {}) {
   $('#edAspect').textContent = App.p.aspect;
   if (timeline && Timeline.ready) Timeline.render();
   Toolbar.render();
+  requestAnimationFrame(() => Safe.draw());
   updateTime(App.player ? App.player.t : 0);
   if (save) { clearTimeout(saveTimer); saveTimer = setTimeout(saveProject, 600); Previews.start(); }
 }
@@ -128,6 +129,7 @@ async function openProject(p) {
   Timeline.init();
   changed({ save: false });
   Previews.start();
+  Versions.keep(p, 'When you opened it');
   // Timeline pictures, made in the background.
   for (const c of p.clips) {
     const m = Media.get(c.mediaId);
@@ -327,11 +329,14 @@ const Toolbar = {
         tool('text', 'Text', () => Sheets.addText()),
         tool('layers', 'Overlay', () => Sheets.overlays()),
         tool('mic', 'Voiceover', () => Voice.start()),
-        tool('captions', 'Captions', () => Sheets.captions()),
+        tool('captions', 'Captions', () => (App.p.texts.some((x) => x.kind === 'caption') ? Sheets.captionList() : Sheets.captions())),
+        tool('fixsound', 'Fix sound', () => SoundFix.sheet()),
+        tool('pauses', 'Cut pauses', () => Pauses.sheet()),
         tool('sparkle', 'Effects', () => Sheets.effects(null)),
         tool('filter', 'Filters', () => Sheets.filters(null)),
         tool('wand', 'AutoCut', () => Sheets.autocut()),
         tool('canvas', 'Format', () => Sheets.format()),
+        tool('history', 'Versions', () => Versions.sheet()),
       );
       return;
     }
@@ -344,6 +349,8 @@ const Toolbar = {
         tool(it.lock ? 'unlock' : 'lock', it.lock ? 'Unlock' : 'Lock', () => Order.lock(it), it.lock ? 'hot' : ''),
         m && m.kind === 'video' ? tool('speed', 'Speed', () => Sheets.speed(it)) : null,
         m && m.kind === 'video' ? tool('volume', 'Volume', () => Sheets.volume(it)) : null,
+        m && m.kind === 'video' ? tool('freeze', 'Freeze', () => freezeFrame(it)) : null,
+        m && m.kind === 'video' ? tool('pauses', 'Cut pauses', () => Pauses.sheet(it)) : null,
         m && m.kind === 'video' ? tool('rewind', 'Reverse', () => reverseClip(it), it.revOf ? 'hot' : '') : null,
         tool('key', 'Keyframe', () => Keys.toggle('clip', it), it.keys ? 'hot' : ''),
         tool('filter', 'Filters', () => Sheets.filters(it)),

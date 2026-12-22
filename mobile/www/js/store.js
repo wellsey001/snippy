@@ -56,8 +56,15 @@ const Store = (() => {
     async tidy() {
       const ps = await this.projects();
       const used = new Set(ps.flatMap((p) => (p.data && p.data.media) || []));
+      // Saved versions keep their files too, as long as their project is there.
+      const alive = new Set(ps.map((p) => p.id));
+      for (const k of await tx('cache', 'readonly', (s) => req(s.getAllKeys()))) {
+        if (!String(k).startsWith('ver:')) continue;
+        if (!alive.has(k.slice(4))) { await tx('cache', 'readwrite', (s) => { s.delete(k); }); continue; }
+        for (const v of await this.getCache(k)) for (const id of JSON.parse(v.data).media || []) used.add(id);
+      }
       for (const m of await this.allMedia()) {
-        if (!used.has(m.id)) { await this.deleteMedia(m.id); await this.deleteBlob(m.id); await this.deleteBlob(`${m.id}:pv`); }
+        if (!used.has(m.id)) { await this.deleteMedia(m.id); await this.deleteBlob(m.id); await this.deleteBlob(`${m.id}:pv`); await this.deleteBlob(`${m.id}:cl`); }
       }
     },
   };

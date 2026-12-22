@@ -44,6 +44,10 @@ The installer is under 1 MB and downloads the rest of Snippy while it installs. 
 
 Snippy for Android is laid out for phones: a big preview, a timeline you scroll with your thumb (pinch to zoom), and a toolbar along the bottom. It has the same editing core as the desktop app: trimming, splitting, reordering, speed, filters, transitions, clip animations, text with animations, music with beat finding, the effects library, AutoCut and auto captions. Videos export to your gallery (Movies/Snippy) using the phone's own video encoder, and everything stays on your phone. Auto captions download the speech model (about 75 MB) the first time.
 
+- **Fix the sound**: one tap evens out the voices, cleans background noise and turns the music down while people talk (also on Windows, under Project, Sound)
+- **Versions**: go back to an earlier copy of a project. On Windows a copy is kept at each save (Project, Earlier versions)
+- **Cut the pauses**, **freeze frame**, every caption in one list with find and replace, and guides showing what TikTok, Reels, Shorts or WhatsApp buttons will cover
+
 **You need:** Android 8 or newer with an up-to-date "Android System WebView" (it updates from the Play Store).
 
 **If something goes wrong:** Settings, then **Report a problem** (on Windows, the button is with the version number) makes a text file saying what happened and which file caused it. It never includes your videos, photos or sound, and nothing is sent unless you share it.

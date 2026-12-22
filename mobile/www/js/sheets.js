@@ -111,7 +111,9 @@ const Sheets = {
     openSheet('Shape and background', (b) => {
       b.append(field('Shape', chips(Object.entries(ASPECTS).map(([id, a]) => [id, `${id}  ${a.name.split(',')[0]}`]), p.aspect, (id) => { commit(); p.aspect = id; App.player.setProject(p); changed(); })),
         field('Behind pictures that don’t fill the frame', chips([['blur', 'Blurred'], ['black', 'Black'], ['white', 'White']], p.bg || 'blur', (id) => { commit(); p.bg = id; changed(); })),
-        field('Ending', chips([['0', 'Straight cut'], ['1', 'Fade to black']], String(p.endFade ? 1 : 0), (v) => { commit(); p.endFade = Number(v); changed(); })));
+        field('Ending', chips([['0', 'Straight cut'], ['1', 'Fade to black']], String(p.endFade ? 1 : 0), (v) => { commit(); p.endFade = Number(v); changed(); })),
+        field('Show what an app\u2019s buttons will cover', chips([['', 'Off'], ...Object.entries(SAFE_ZONES).map(([id, z]) => [id, z.name])], Safe.id || '', (id) => Safe.set(id))),
+        h('p', { class: 'hint' }, 'Only a guide for you: it\u2019s never in the exported video.'));
     });
   },
 

@@ -1259,8 +1259,33 @@ ipcMain.handle('project:initial', () => {
 
 ipcMain.handle('project:save', (_e, p, text) => {
   writeFileSafe(p, text);
+  keepVersion(p, text);
   return p;
 });
+
+// Earlier versions: a copy of the project from each save, in the app's own folder (the newest 30).
+const versionDir = (p) => path.join(app.getPath('userData'), 'versions', crypto.createHash('sha1').update(path.resolve(p).toLowerCase()).digest('hex').slice(0, 16));
+const versionFiles = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^\d+\.snippy$/.test(f)).sort((a, b) => parseInt(b, 10) - parseInt(a, 10)) : []);
+function keepVersion(p, text) {
+  try {
+    const dir = versionDir(p);
+    fs.mkdirSync(dir, { recursive: true });
+    const old = versionFiles(dir);
+    if (old[0] && fs.readFileSync(path.join(dir, old[0]), 'utf8') === text) return;
+    fs.writeFileSync(path.join(dir, `${Date.now()}.snippy`), text);
+    for (const f of old.slice(29)) fs.rmSync(path.join(dir, f), { force: true });
+  } catch (e) { console.warn('version not kept', e); }
+}
+ipcMain.handle('versions:keep', (_e, p, text) => keepVersion(p, text));
+ipcMain.handle('versions:list', (_e, p) => {
+  const dir = versionDir(p);
+  return versionFiles(dir).map((f) => {
+    let clips = 0;
+    try { clips = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).clips.length; } catch { return null; }
+    return { id: f, t: parseInt(f, 10), clips };
+  }).filter(Boolean);
+});
+ipcMain.handle('versions:read', (_e, p, id) => fs.readFileSync(path.join(versionDir(p), path.basename(String(id))), 'utf8'));
 
 ipcMain.handle('project:saveAs', async (_e, text) => {
   const r = await dialog.showSaveDialog(win, {
@@ -1270,6 +1295,7 @@ ipcMain.handle('project:saveAs', async (_e, text) => {
   });
   if (r.canceled) return null;
   writeFileSafe(r.filePath, text);
+  keepVersion(r.filePath, text);
   return r.filePath;
 });
 

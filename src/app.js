@@ -5279,10 +5279,12 @@ function aboutSection() {
 
 // Measures every clip's loudness and sets volumes so they all sit at the same level.
 const LOUD_TARGET = -16; // LUFS, a common level for online video
-async function evenOutLoudness() {
+// Everything in one go: voices evened out, background noise reduced, and music turned down under the talking.
+const fixSound = () => evenOutLoudness({ all: true });
+async function evenOutLoudness({ all = false } = {}) {
   const clips = state.clips.filter((c) => { const m = mediaById(c.mediaId); return m && !isImage(m) && m.hasAudio && (c.volume ?? 1) > 0; });
   if (!clips.length) { toast('No clips with sound to even out'); return; }
-  const win = jobWindow('Even out loudness', () => {});
+  const win = jobWindow(all ? 'Fix the sound' : 'Even out loudness', () => {});
   $('#jobCancel').hidden = true;
   const found = [];
   try {
@@ -5304,9 +5306,13 @@ async function evenOutLoudness() {
   for (const { c, lufs } of found) {
     c.volume = Number(clamp(10 ** ((LOUD_TARGET - lufs) / 20), 0.05, 2).toFixed(3));
     if (c.volume > 1) boosted++;
+    if (all) c.denoise = true;
   }
+  const songs = all ? state.audio.filter((a) => !a.vo) : [];
+  for (const a of songs) { a.duck = true; a.duckTo = Math.min(a.duckTo ?? 0.3, 0.3); }
   renderInspector();
   refreshPreview();
+  if (all) { toast(`Evened out ${found.length} clip${found.length === 1 ? '' : 's'}, reduced the background noise${songs.length ? ' and put the music under the voices' : ''}. The export has all of it; the preview plays the noise as it was.`); return; }
   toast(`Evened out ${found.length} clip${found.length === 1 ? '' : 's'}${boosted ? `. ${boosted} needed a boost above 100%, which the export applies (the preview plays them at 100%)` : ''}.`);
 }
 
@@ -5326,7 +5332,9 @@ function renderProjectInspector(ins) {
       kv('Audio items', String(state.audio.length)),
       kv('Overlays', String(state.overlays.length)),
       kv('Stickers', String(state.stickers.length))),
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn', title: 'Go back to how this project was at an earlier save', onClick: openVersions }, 'Earlier versions')),
     state.clips.length ? section('Sound', h('div', { class: 'btn-row' },
+      h('button', { class: 'btn', title: 'Evens out the clips, reduces background noise, and turns music down while people talk', onClick: fixSound }, 'Fix the sound'),
       h('button', { class: 'btn', title: 'Measures each clip and sets its volume so they all sound equally loud', onClick: evenOutLoudness }, 'Even out loudness'))) : null,
     section('Shortcuts',
       h('p', { class: 'hint' }, 'Click a key to change it, then press the new one.'),
@@ -6783,6 +6791,31 @@ async function saveProject(asCopy = false) {
     console.error(err);
     toast(`Couldn't save the project: ${cleanError(err)}`);
   }
+}
+
+// Earlier versions: a copy is kept at each save.
+async function openVersions() {
+  if (!projectPath) { toast('Save the project first (Ctrl+S). From then on, Snippy keeps a copy each time you save.'); return; }
+  let list = [];
+  try { list = await window.api.versions(projectPath); } catch (err) { toast(`Couldn't read the earlier versions: ${cleanError(err)}`); return; }
+  const close = () => { modal.remove(); window.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const rows = list.map((v) => h('button', { class: 'ver-row', onClick: async () => {
+    close();
+    try {
+      await window.api.keepVersion(projectPath, serialize()); // how it is now, so this can be undone the same way
+      const text = await window.api.readVersion(projectPath, v.id);
+      if (await openProject({ path: projectPath, text })) { dirty = true; syncTitle(); toast('Back to that version. Save to keep it, or pick another from Earlier versions.'); }
+    } catch (err) { toast(`Couldn't open that version: ${cleanError(err)}`); }
+  } }, h('b', {}, new Date(v.t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), h('span', {}, `${v.clips} clip${v.clips === 1 ? '' : 's'}`)));
+  const card = h('div', { class: 'modal-card', role: 'dialog', 'aria-label': 'Earlier versions' }, h('h2', {}, 'Earlier versions'),
+    h('p', { class: 'hint' }, 'Snippy keeps a copy each time you save this project (the last 30). Pick one to go back to it. How it is now is kept too.'),
+    list.length ? h('div', { class: 'ver-rows' }, ...rows) : h('p', { class: 'hint' }, 'None yet. The next save makes the first one.'),
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => close() }, 'Close')));
+  const modal = h('div', { class: 'modal crop-modal' }, card);
+  modal.addEventListener('pointerdown', (e) => { if (e.target === modal) close(); });
+  window.addEventListener('keydown', onKey, true);
+  document.body.append(modal);
 }
 
 const confirmDiscard = () => !dirty || window.confirm('You have unsaved changes. Discard them?');
@@ -9955,29 +9988,7 @@ function uncombineClip(c) {
 
 
 // ---------- safe zones
-// Where each app puts its own buttons, captions and bars over a full-screen portrait video, as
-// shares of the frame (from the apps' layouts at the time of writing; they change now and then).
-const SAFE_ZONES = {
-  tiktok: { name: 'TikTok', zones: [
-    { x: 0, y: 0, w: 1, h: 0.075, label: 'Following · For You' },
-    { x: 0.86, y: 0.36, w: 0.14, h: 0.44, label: 'Like, comment, share' },
-    { x: 0, y: 0.8, w: 1, h: 0.2, label: 'Name, caption and sound' },
-  ] },
-  reels: { name: 'Instagram Reels', zones: [
-    { x: 0, y: 0, w: 1, h: 0.08, label: 'Reels · camera' },
-    { x: 0.86, y: 0.5, w: 0.14, h: 0.3, label: 'Like, comment, share' },
-    { x: 0, y: 0.8, w: 1, h: 0.2, label: 'Name, caption and audio' },
-  ] },
-  shorts: { name: 'YouTube Shorts', zones: [
-    { x: 0, y: 0, w: 1, h: 0.07, label: 'Search · menu' },
-    { x: 0.85, y: 0.42, w: 0.15, h: 0.4, label: 'Like, dislike, comment, share' },
-    { x: 0, y: 0.82, w: 1, h: 0.18, label: 'Channel, title and sound' },
-  ] },
-  whatsapp: { name: 'WhatsApp status', zones: [
-    { x: 0, y: 0, w: 1, h: 0.1, label: 'Progress bar and name' },
-    { x: 0, y: 0.89, w: 1, h: 0.11, label: 'Reply' },
-  ] },
-};
+// (where each app's buttons are: safe-zones.js)
 let safeZone = null;
 try { safeZone = localStorage.getItem('snippy.safe') || null; } catch { safeZone = null; }
 if (safeZone && !SAFE_ZONES[safeZone]) safeZone = null;

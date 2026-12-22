@@ -1370,3 +1370,9 @@ body.resizing-cols, body.resizing-cols * { cursor: col-resize !important; user-s
 .video-btns { display: flex; align-items: center; gap: 5px; }
 .mute-all.round { padding: 4px; border-radius: 50%; }
 .clip-lock { position: absolute; right: 6px; bottom: 4px; font-size: 11px; line-height: 1; padding: 3px; border-radius: 6px; background: rgba(0, 0, 0, .55); pointer-events: none; }
+
+/* Earlier versions */
+.ver-rows { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; margin: 10px 0 16px; }
+.ver-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.ver-row:hover { border-color: var(--accent, #7c5cff); }
+.ver-row span { color: var(--muted); }

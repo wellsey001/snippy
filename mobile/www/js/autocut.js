@@ -95,6 +95,7 @@ const AutoCut = {
     Busy.show('AutoCut', 'Watching your clips…');
     Previews.hold(true);
     try {
+      if (App.p) await Versions.keep(App.p, 'Before AutoCut');
       // 1. The lively moments in each clip.
       const sources = [];
       let unwatched = 0;

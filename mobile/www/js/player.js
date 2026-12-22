@@ -11,6 +11,9 @@ class Player {
     this.playing = false;
     this.renderer = null;
     this.audioEls = new Map();
+    // Clips whose noise has been cleaned play the cleaned copy alongside the silent picture.
+    this.cleanEls = new Map();
+    window.addEventListener('snippy-clean', (e) => { for (const map of [this.audioEls, this.cleanEls]) for (const [k, el] of map) if (el.mediaId === e.detail) { el.pause(); map.delete(k); } });
     this.pending = new Map(); // element → source time wanted once it finishes seeking
     this.last = performance.now();
     this.dirty = true;
@@ -47,6 +50,7 @@ class Player {
     this.playing = false;
     if (this.renderer) this.renderer.pausedAll();
     for (const el of this.audioEls.values()) el.pause();
+    for (const el of this.cleanEls.values()) el.pause();
     document.body.classList.remove('is-playing');
     this.dirty = true;
   }
@@ -105,6 +109,7 @@ class Player {
     const want = this.wanted(this.t);
     const keep = want.map((w) => w.clip.id);
     const used = [];
+    const cleanNow = new Set();
     const ovNow = want.filter((w) => !w.upcoming && !w.over);
     for (const w of want) {
       const m = Media.get(w.clip.mediaId);
@@ -119,8 +124,10 @@ class Player {
         vol *= w.i === b.i ? q : 1 - q;
       }
       el.volume = clamp(vol, 0, 1);
-      el.muted = vol <= 0.001;
       const rate = w.over ? 1 : clamp(speedAt(w.clip, w.u), 0.0625, 16);
+      const clean = !w.over && Media.isClean(w.clip);
+      el.muted = vol <= 0.001 || clean;
+      if (clean) { cleanNow.add(w.clip.id); this.playClean(w, vol, rate, playing, force); }
       if (Math.abs(el.playbackRate - rate) > 0.004) el.playbackRate = rate;
       const drift = Math.abs(el.currentTime - w.src);
       if (w.upcoming) {
@@ -136,6 +143,7 @@ class Player {
         if (drift > 0.02) this.setTime(el, w.src);
       }
     }
+    for (const [id, el] of this.cleanEls) if (!cleanNow.has(id)) { el.pause(); this.cleanEls.delete(id); }
     R.pausedAll(used);
     R.release(used);
     for (const el of [...this.pending.keys()]) if (!R.pool.some((s) => s.el === el && s.mediaId)) this.pending.delete(el);
@@ -147,7 +155,8 @@ class Player {
       if (!el) {
         el = new Audio();
         el.preload = 'auto';
-        Media.url(a.mediaId).then((u) => { el.src = u; });
+        el.mediaId = a.mediaId;
+        Media.url(Media.isClean(a) ? Media.cleanId(a.mediaId) : a.mediaId).then((u) => { el.src = u; });
         this.audioEls.set(a.id, el);
       }
       const local = this.t - a.start;
@@ -165,6 +174,21 @@ class Player {
       if (el.paused) el.play().catch(() => {});
     }
     for (const [id, el] of this.audioEls) if (!live.has(id)) { el.pause(); this.audioEls.delete(id); }
+  }
+
+  playClean(w, vol, rate, playing, force) {
+    let el = this.cleanEls.get(w.clip.id);
+    if (!el) {
+      el = new Audio(); el.preload = 'auto'; el.mediaId = w.clip.mediaId;
+      Media.url(Media.cleanId(w.clip.mediaId)).then((u) => { el.src = u; });
+      this.cleanEls.set(w.clip.id, el);
+    }
+    el.volume = clamp(vol, 0, 1);
+    if (Math.abs(el.playbackRate - rate) > 0.004) el.playbackRate = rate;
+    if (el.readyState < 1) return;
+    const go = playing && !w.upcoming && vol > 0.001;
+    if (Math.abs(el.currentTime - w.src) > (go && !el.paused ? (force ? 0.06 : 0.12) : 0.03) && !el.seeking) el.currentTime = w.src;
+    if (go) { if (el.paused) el.play().catch(() => {}); } else if (!el.paused) el.pause();
   }
 
   isMaster(el) { return this.master === el; }

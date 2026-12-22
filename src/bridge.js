@@ -56,7 +56,7 @@
       const adj = c.adj || {};
       const as = LOOK_AS[c.look] || {};
       const o = drop({
-        id: c.id, mediaId, in: a, out: b, mode, volume: c.volume ?? 1, speed: c.ramp ? undefined : c.speed || 1, ramp: c.ramp,
+        id: c.id, mediaId, in: a, out: b, mode, volume: Math.min(2, (c.volume ?? 1) * (c.clean ? c.cleanGain || 1 : 1)), denoise: c.clean || undefined, speed: c.ramp ? undefined : c.speed || 1, ramp: c.ramp,
         look: DESK_LOOKS.includes(c.look) ? c.look : 'none', fx: c.fx || undefined, fxK: c.fxK, lock: c.lock || undefined,
         zoom: c.zoom, posX: c.x, posY: c.y, rotate: c.rot,
         keys: c.keys && c.keys.length ? c.keys.map((k) => drop({ t: k.t, zoom: k.zoom, posX: k.x, posY: k.y, rotate: k.rot })) : undefined,
@@ -88,8 +88,8 @@
       if (k) o.lane = k;
     }
     const audio = p.audio.map((a) => {
-      const { voice, ...rest } = clone(a);
-      return drop({ ...rest, volume: a.volume ?? 1, fadeIn: a.fadeIn || 0, fadeOut: a.fadeOut || 0, vo: voice || undefined, ...(p.duck && !voice ? { duck: true, duckTo: p.duckTo ?? 0.25 } : {}) });
+      const { voice, clean, cleanGain, ...rest } = clone(a);
+      return drop({ ...rest, volume: Math.min(2, (a.volume ?? 1) * (clean ? cleanGain || 1 : 1)), fadeIn: a.fadeIn || 0, fadeOut: a.fadeOut || 0, vo: voice || undefined, ...(p.duck && !voice ? { duck: true, duckTo: p.duckTo ?? 0.25 } : {}) });
     });
     if ((p.bg || 'blur') !== 'black' && clips.length) notes.add('the background behind pictures that don\u2019t fill the frame is black');
     if (p.endFade && clips.length) clips[clips.length - 1].endFade = p.endFade;

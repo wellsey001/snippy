@@ -136,6 +136,23 @@ const Media = (() => {
     return audioBufs.get(m.id);
   }
 
+  // A copy with the background noise taken out (Fix the sound), and the sound an item on the timeline uses.
+  const cleanId = (id) => `${id}:cl`;
+  async function setClean(m, blob, mark) {
+    await Store.putBlob(cleanId(m.id), blob);
+    if (urls.has(cleanId(m.id))) { URL.revokeObjectURL(urls.get(cleanId(m.id))); urls.delete(cleanId(m.id)); }
+    audioBufs.delete(cleanId(m.id));
+    m.cl = mark;
+    await Store.putMedia(m);
+    window.dispatchEvent(new CustomEvent('snippy-clean', { detail: m.id }));
+  }
+  const isClean = (x) => { const m = x.clean && items.get(x.mediaId); return Boolean(m && m.cl); };
+  async function soundOf(x) {
+    const m = items.get(x.mediaId);
+    if (isClean(x)) { const b = await audioBuffer({ id: cleanId(m.id), kind: 'audio' }); if (b) return b; }
+    return audioBuffer(m);
+  }
+
   // Mono samples at a lower rate (for beat finding and speech).
   function mono(buf, rate, from = 0, to = Infinity) {
     const a = Math.max(0, Math.floor(from * buf.sampleRate));
@@ -361,7 +378,8 @@ const Media = (() => {
     await Store.deleteMedia(id).catch(() => {});
     await Store.deleteBlob(id).catch(() => {});
     await Store.deleteBlob(`${id}:pv`).catch(() => {});
+    await Store.deleteBlob(cleanId(id)).catch(() => {});
   }
 
-  return { add, load, get, url, strip, audioBuffer, mono, beats, liveliness, items, kindOf, seekTo, once, cropped, forget, wavOf, speech, dateOf, previewUrl, hasSound: (id) => audioBufs.has(id), dropSound: (id) => { audioBufs.delete(id); } };
+  return { add, load, get, url, strip, audioBuffer, mono, beats, liveliness, items, kindOf, seekTo, once, cropped, forget, wavOf, speech, setClean, isClean, soundOf, cleanId, dateOf, previewUrl, hasSound: (id) => audioBufs.has(id), dropSound: (id) => { audioBufs.delete(id); } };
 })();

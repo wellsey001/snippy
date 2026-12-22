@@ -289,3 +289,19 @@ textarea.input:focus, input.input:focus { border-color: var(--accent); }
 .section-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
 .report { max-height: 42vh; overflow: auto; font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 12px; padding: 10px; user-select: text; -webkit-user-select: text; }
+
+.ver-list, .cap-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ver { display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px; border-radius: 14px; background: rgba(255, 255, 255, .06); min-height: 60px; }
+.ver-pic { width: 44px; height: 44px; border-radius: 9px; background: #000 center / cover; flex: none; }
+.ver-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ver-txt b { font-size: 14px; } .ver-txt small { color: var(--muted); font-size: 12px; }
+.ver-go { font-size: 13px; font-weight: 700; color: #c4b5fd; padding: 0 6px; flex: none; }
+.cap-row { display: flex; align-items: flex-start; gap: 6px; }
+.cap-time { min-width: 48px; min-height: 44px; font-size: 13px; font-variant-numeric: tabular-nums; color: #c4b5fd; }
+.cap-text { flex: 1; min-width: 0; resize: none; overflow: hidden; line-height: 1.35; min-height: 44px; }
+.cap-find { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+.cap-find .btn { white-space: nowrap; }
+.safe-zones { position: absolute; pointer-events: none; z-index: 3; }
+.safe-zone { position: absolute; box-sizing: border-box; background: repeating-linear-gradient(135deg, rgba(255, 70, 90, .26) 0 6px, rgba(255, 70, 90, .12) 6px 12px); border: 1px dashed rgba(255, 120, 135, .9); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.safe-zone span { font-size: 9px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .55); padding: 1px 4px; border-radius: 4px; text-align: center; max-width: 94%; }
+.safe-zone.side span { writing-mode: vertical-rl; max-height: 94%; }

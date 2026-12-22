@@ -276,6 +276,8 @@ function projectMenu(pr) {
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn', onClick: async () => { pr.data.name = name.value.trim() || pr.name; pr.name = pr.data.name; await Store.putProject(pr); closeSheet(); renderHome(); } }, 'Rename'),
         h('button', { class: 'btn', onClick: async () => { const d = JSON.parse(JSON.stringify(pr.data)); d.id = uid('p'); d.name = `${pr.name} (copy)`; await Store.putProject({ ...pr, id: d.id, name: d.name, updated: Date.now(), data: d }); closeSheet(); renderHome(); } }, 'Duplicate')),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => { closeSheet(true); Transfer.send(pr.data); } }, h('span', { html: icon('share', 18) }), 'Send to my PC')),
+      h('p', { class: 'hint' }, 'Makes one file with the project and everything in it. Open it on your PC with Open in Snippy.'),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn', style: { color: '#fca5a5' }, onClick: async () => {
         await Store.deleteProject(pr.id); await Store.tidy().catch(() => {}); closeSheet(); renderHome(); toast('Project deleted');
       } }, 'Delete project')));

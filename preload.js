@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('api', {
   showInFolder: (filePath) => ipcRenderer.invoke('shell:show', filePath),
   pathForFile: (file) => webUtils.getPathForFile(file),
 
+  savePack: (name, project, files) => ipcRenderer.invoke('pack:save', name, project, files),
+  onPackProgress: (cb) => { const f = (_e, v) => cb(v); ipcRenderer.on('pack:progress', f); return () => ipcRenderer.removeListener('pack:progress', f); },
   openProject: () => ipcRenderer.invoke('project:open'),
   relinkPick: (name) => ipcRenderer.invoke('relink:pick', name),
   translateLangs: () => ipcRenderer.invoke('translate:langs'),

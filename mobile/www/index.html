@@ -105,7 +105,7 @@
         <span class="ac-icon"><i data-icon="wand"></i></span>
         <span><b>AutoCut</b><small>Pick some clips and a song. Snippy cuts them to the beat for you.</small></span>
       </button>
-      <h2 class="section-title">Your projects</h2>
+      <div class="section-row"><h2 class="section-title">Your projects</h2><button id="openPack" class="chip-btn">Open a project file</button></div>
       <div id="projects" class="projects"></div>
       <p id="noProjects" class="empty" hidden>Nothing here yet. Your projects save by themselves as you edit.</p>
     </div>
@@ -198,6 +198,7 @@
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="mediaBox" class="media-box" aria-hidden="true"></div>
   <input type="file" id="pickMedia" accept="video/*,image/*" multiple hidden>
+  <input type="file" id="pickPack" hidden>
   <input type="file" id="pickAudio" accept="audio/*,video/*" hidden>
 
   <script src="capacitor.js"></script>
@@ -210,6 +211,7 @@
   <script src="shared/prompt.js"></script>
   <script src="shared/arrange.js"></script>
   <script src="shared/media-date.js"></script>
+  <script src="shared/bridge.js"></script>
   <script src="shared/beats.js"></script>
   <script src="shared/caption-timing.js"></script>
   <script src="js/util.js"></script>
@@ -228,6 +230,7 @@
   <script src="js/autocut.js"></script>
   <script src="js/captions-ai.js"></script>
   <script src="js/more.js"></script>
+  <script src="js/transfer.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

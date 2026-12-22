@@ -125,6 +125,7 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 - **Shuffle and sort:** one button puts your videos and photos in a random order; another sorts them by the date they were taken. If your cuts are on the beat, they stay on the beat
 - **Lock the shots you like:** Shuffle, Sort and Auto edit leave locked shots alone, and Auto edit re-cuts only the rest. "New moments" keeps the cuts and swaps what each shot shows
 - **On the phone:** overlays and stickers, voiceover, music that dips under talking, keyframes, reverse, speed curves, and small preview copies of big videos so editing stays smooth (exports use the originals)
+- **Move projects between phone and PC:** "Send to my PC" on the phone (the ⋯ on a project) or "To phone" on Windows makes one `.snippypack` file with the project and everything in it; open it in the other app and carry on editing
 - **Crop songs as you add them:** pick just the part of a song you want on a waveform before it goes in (right-click a song later to change the crop)
 - **Mute all** at the start of the video track turns every video's own sound off or back on in one go; Auto edit keeps the clips' sound under the music unless it's on
 - **AutoCut prompt (optional):** describe what you want in plain words (length, style, what to show more of or leave out, how to open and end, words someone says, topics to keep from talking clips) and AutoCut matches it, showing what it understood as you type

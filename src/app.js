@@ -6904,7 +6904,9 @@ async function openProject(file, opts = {}) {
   } else {
     window.api.clearRecovery();
   }
-  if (missing.length) toast(`Opened without ${missing.length} file(s): ${missing.join(', ')}`);
+  if (file.from === 'phone') {
+    toast(`Opened from your phone. Its files are in Videos, Snippy projects.${file.notes && file.notes.length ? ` A few things differ here: ${file.notes.join('; ')}.` : ''}`);
+  } else if (missing.length) toast(`Opened without ${missing.length} file(s): ${missing.join(', ')}`);
   else if (relinked) toast(`Found ${relinked} moved file${relinked === 1 ? '' : 's'}. Press Ctrl+S to remember where they are.`);
   else toast(opts.recovered ? 'Restored your unsaved changes. Press Ctrl+S to keep them.' : `Opened ${projectName()}`);
   rememberRecent();
@@ -7165,6 +7167,7 @@ $('#redoBtn').addEventListener('click', redo);
 $('#newBtn').addEventListener('click', newProject);
 $('#openBtn').addEventListener('click', () => openProject());
 $('#saveBtn').addEventListener('click', () => saveProject());
+$('#phoneBtn').addEventListener('click', () => saveForPhone());
 $('#captionsBtn').addEventListener('click', openCaptions);
 $('#capStart').addEventListener('click', runCaptions);
 $('#capCancel').addEventListener('click', () => {

@@ -14,6 +14,7 @@ const plans = require('./src/plans');
 const effects = require('./src/effects');
 const anims = require('./src/anims');
 const { mediaDate } = require('./src/media-date');
+const bridge = require('./src/bridge');
 const tts = require('./tts');
 const soundPack = require('./sound-pack');
 const tracker = require('./tracker');
@@ -1161,19 +1162,82 @@ ipcMain.handle('relink:search', async (_e, names) => {
 });
 
 // Projects saved before the rename (.cutline) still open.
-const PROJECT_FILTER = [{ name: 'Snippy project', extensions: ['snippy', 'cutline'] }];
+const PROJECT_FILTER = [{ name: 'Snippy project', extensions: ['snippy', 'snippypack', 'cutline'] }];
+
+// ---------- projects moved between the phone and the PC: one file with everything in it (src/bridge.js)
+const cleanName = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 80) || 'Snippy project';
+
+// Unpacks one into its own folder (Videos/Snippy projects/<name>) and opens it like any other project.
+async function unpackProject(file) {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const { size } = await fh.stat();
+    const read = async (a, b) => { const buf = Buffer.alloc(Math.max(0, b - a)); const { bytesRead } = await fh.read(buf, 0, buf.length, a); return buf.subarray(0, bytesRead); };
+    const meta = await bridge.open(read, size);
+    const base = path.join(app.getPath('videos'), 'Snippy projects');
+    const name = cleanName(meta.name);
+    let dir = path.join(base, name);
+    for (let n = 2; fs.existsSync(dir); n++) dir = path.join(base, `${name} ${n}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const r = meta.from === 'phone' ? bridge.toDesktop(meta.project) : { project: meta.project, notes: [] };
+    const used = new Set([...r.project.clips, ...r.project.audio, ...r.project.overlays].map((x) => x.mediaId));
+    const media = [];
+    const taken = new Set();
+    for (const f of meta.files) {
+      if (!used.has(f.id)) continue;
+      const clean = cleanName(path.basename(String(f.name || f.id)));
+      const ext = path.extname(clean);
+      let out = clean;
+      for (let n = 2; taken.has(out.toLowerCase()); n++) out = `${clean.slice(0, clean.length - ext.length)} ${n}${ext}`;
+      taken.add(out.toLowerCase());
+      const to = path.join(dir, out);
+      if (f.size) await require('stream/promises').pipeline(fs.createReadStream(file, { start: f.from, end: f.to - 1 }), fs.createWriteStream(to));
+      else fs.writeFileSync(to, '');
+      if (win && !win.isDestroyed()) win.webContents.send('pack:progress', f.to / size);
+      media.push({ id: f.id, path: to });
+    }
+    r.project.media = media;
+    const p = path.join(dir, `${name}.snippy`);
+    writeFileSafe(p, JSON.stringify(r.project, null, 2));
+    return { path: p, text: fs.readFileSync(p, 'utf8'), notes: r.notes, from: meta.from };
+  } finally { await fh.close(); }
+}
+const readProject = async (p) => (/\.snippypack$/i.test(p) ? unpackProject(p) : { path: p, text: fs.readFileSync(p, 'utf8') });
+
+ipcMain.handle('pack:save', async (event, name, project, files) => {
+  const r = await dialog.showSaveDialog(win, { title: 'Save for your phone', defaultPath: path.join(app.getPath('documents'), `${cleanName(name)}.snippypack`), filters: [{ name: 'Snippy project to move', extensions: ['snippypack'] }] });
+  if (r.canceled || !r.filePath) return null;
+  const list = files.map((f) => ({ id: f.id, name: path.basename(f.path), kind: f.kind, size: fs.statSync(f.path).size }));
+  const total = list.reduce((n, f) => n + f.size, 1);
+  const tmp = `${r.filePath}.part`;
+  const out = fs.createWriteStream(tmp);
+  const put = (chunk) => new Promise((resolve, reject) => { out.write(chunk, (e) => (e ? reject(e) : resolve())); });
+  try {
+    await put(Buffer.from(bridge.header({ from: 'desktop', name, project, files: list })));
+    let done = 0;
+    for (const f of files) {
+      for await (const chunk of fs.createReadStream(f.path, { highWaterMark: 4 * 1024 * 1024 })) {
+        await put(chunk);
+        done += chunk.length;
+        if (!event.sender.isDestroyed()) event.sender.send('pack:progress', done / total);
+      }
+    }
+    await new Promise((resolve, reject) => { out.on('error', reject); out.end(resolve); });
+    fs.renameSync(tmp, r.filePath);
+    return { path: r.filePath, size: total };
+  } catch (err) { out.destroy(); fs.rmSync(tmp, { force: true }); throw err; }
+});
 
 ipcMain.handle('project:open', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Open project', properties: ['openFile'], filters: PROJECT_FILTER });
   if (r.canceled) return null;
-  const p = r.filePaths[0];
-  return { path: p, text: fs.readFileSync(p, 'utf8') };
+  return readProject(r.filePaths[0]);
 });
 
 // A project double-clicked in Explorer arrives as a command-line argument.
 ipcMain.handle('project:initial', () => {
-  const p = process.argv.slice(1).find((a) => /\.(snippy|cutline)$/i.test(a) && fs.existsSync(a));
-  return p ? { path: p, text: fs.readFileSync(p, 'utf8') } : null;
+  const p = process.argv.slice(1).find((a) => /\.(snippy|snippypack|cutline)$/i.test(a) && fs.existsSync(a));
+  return p ? readProject(p) : null;
 });
 
 ipcMain.handle('project:save', (_e, p, text) => {
@@ -2083,7 +2147,7 @@ ipcMain.handle('recent:add', (_e, entry) => {
   if (process.platform === 'win32') app.addRecentDocument(entry.path);
 });
 ipcMain.handle('recent:remove', (_e, p) => writeFileSafe(recentPath(), JSON.stringify(readRecent().filter((r) => r.path !== p))));
-ipcMain.handle('project:openPath', (_e, p) => ({ path: p, text: fs.readFileSync(p, 'utf8') }));
+ipcMain.handle('project:openPath', (_e, p) => readProject(p));
 
 // The brand kit: colours, font, caption look, logo, intro and outro, kept for every project.
 const brandFile = () => path.join(app.getPath('userData'), 'brand.json');

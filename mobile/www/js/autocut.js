@@ -9,7 +9,7 @@ const AC_STYLES = {
 };
 const CUT_LEAD = 1 / 30; // cuts land a frame early: the eye is a touch slower than the ear
 
-Sheets.autocut = function autocut(fromHome = false) {
+Sheets.autocut = function autocut(fromHome = false, preset = null) {
   const p = fromHome ? null : App.p;
   const st = {
     picks: p ? [...new Set(p.clips.map((c) => c.mediaId))] : [],
@@ -20,6 +20,13 @@ Sheets.autocut = function autocut(fromHome = false) {
   };
   try { st.prompt = localStorage.getItem('snippy.acPrompt') || ''; } catch { /* none */ }
   let pool = st.picks.map(Media.get).filter(Boolean);
+  // Clips handed over by another app, with its suggested style and wording
+  if (preset) {
+    pool = preset.media;
+    st.picks = preset.media.map((m) => m.id);
+    if (preset.style) st.style = preset.style;
+    if (preset.prompt != null) st.prompt = preset.prompt;
+  }
   if (p) { const s = p.audio[0] && Media.get(p.audio[0].mediaId); if (s) st.song = s; }
   openSheet('AutoCut', (b) => {
     const list = h('div', { class: 'pick-list' });
@@ -69,7 +76,7 @@ Sheets.autocut = function autocut(fromHome = false) {
       field('What do you want? (optional)', ask, understood),
       h('button', { class: 'btn primary wide', style: { marginTop: '10px' }, onClick: async () => {
         if (!st.picks.length) { toast('Pick at least one clip'); return; }
-        try { localStorage.setItem('snippy.acPrompt', st.prompt); } catch { /* none */ }
+        if (!preset) try { localStorage.setItem('snippy.acPrompt', st.prompt); } catch { /* none */ }
         closeSheet(true);
         await AutoCut.make(st, p);
       } }, h('span', { html: icon('wand') }), 'Make my video'),

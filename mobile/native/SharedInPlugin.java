@@ -23,6 +23,9 @@ import java.util.List;
 @CapacitorPlugin(name = "SharedIn")
 public class SharedInPlugin extends Plugin {
     private final List<JSObject> waiting = new ArrayList<>();
+    // 'Member Berries (and anything else) can ask for the files to go straight into AutoCut, with a title.
+    private volatile boolean autoCut = false;
+    private volatile String title = "";
 
     @Override
     public void load() {
@@ -50,12 +53,16 @@ public class SharedInPlugin extends Plugin {
             List<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
             if (many != null) uris.addAll(many);
         } else return;
+        autoCut = intent.getBooleanExtra("com.wellsey001.snippy.extra.AUTOCUT", false);
+        String t = intent.getStringExtra("com.wellsey001.snippy.extra.TITLE");
+        title = t == null ? "" : t.replaceAll("[\\p{Cntrl}\"]", "").trim();
+        if (title.length() > 60) title = title.substring(0, 60);
         intent.setAction(Intent.ACTION_MAIN);      // so the same files don't arrive again
         new Thread(() -> {
             folder().mkdirs();
             int n = 0;
             for (Uri u : uris) {
-                if (n == 60) break;
+                if (n == 120) break;
                 // Only files another app has handed over, never this app's own
                 if (!"content".equals(u.getScheme()) || u.getAuthority() == null || u.getAuthority().contains(getContext().getPackageName())) continue;
                 try {
@@ -92,7 +99,9 @@ public class SharedInPlugin extends Plugin {
             for (JSObject f : waiting) files.put(f);
             waiting.clear();
         }
-        call.resolve(new JSObject().put("files", files));
+        call.resolve(new JSObject().put("files", files).put("autocut", autoCut).put("title", title));
+        autoCut = false;
+        title = "";
     }
 
     @PluginMethod

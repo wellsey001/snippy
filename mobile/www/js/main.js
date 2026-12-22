@@ -158,7 +158,7 @@ async function newProjectFlow(aspect) {
 async function takeShared() {
   const S = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SharedIn;
   if (!S) return;
-  const { files } = await S.take();
+  const { files, autocut, title } = await S.take();
   if (!files || !files.length) return;
   const got = [];
   for (const f of files) {
@@ -171,6 +171,11 @@ async function takeShared() {
   if (!got.length) { toast('Those files couldn\u2019t be opened'); return; }
   const ms = (await importFiles(got)).filter((m) => m.kind !== 'audio');
   if (!ms.length) return;
+  // Sent with "AutoCut, please" ('Member Berries): straight into AutoCut, ready for a song.
+  if (autocut) {
+    Sheets.autocut(true, { media: ms, style: 'Memories', prompt: `in order${title ? `, add the title "${title}"` : ''}` });
+    return;
+  }
   const wide = ms[0].width > ms[0].height;
   const p = newProject(wide ? '16:9' : '9:16');
   p.clips = ms.map(clipFor);

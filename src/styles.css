@@ -1334,3 +1334,26 @@ body.resizing-cols, body.resizing-cols * { cursor: col-resize !important; user-s
 .adjust-item.effect-item { background: linear-gradient(135deg, rgba(139, 92, 246, .75), rgba(217, 70, 239, .7)); border-color: rgba(240, 171, 252, .7); }
 .timeline.fx-drop .adjust-track { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .clip.fx-target { outline: 2px solid var(--accent) !important; outline-offset: -2px; }
+
+/* Crop a song before adding it */
+.crop-card { width: 620px; }
+.crop-wrap { margin: 14px 0 10px; border-radius: 10px; background: rgba(0, 0, 0, .25); border: 1px solid var(--line); padding: 6px; }
+.crop-wave { display: block; width: 100%; height: 120px; cursor: pointer; touch-action: none; }
+.crop-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-size: 12.5px; color: var(--muted); }
+.crop-row label { display: flex; align-items: center; gap: 6px; }
+.crop-time { width: 64px; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+.crop-len { font-variant-numeric: tabular-nums; }
+.crop-row .grow { flex: 1; }
+.crop-play { min-width: 62px; }
+.crop-modal { z-index: 80; }
+
+/* Auto edit, and Mute all at the start of the video track */
+.btn.auto-edit { background: var(--grad); border-color: transparent; color: #fff; font-weight: 650; box-shadow: var(--glow); }
+.btn.auto-edit:hover:not(:disabled) { background: var(--grad); filter: brightness(1.1); }
+.tl-labels .lbl[data-track="video"] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; }
+.mute-all { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.mute-all .ico { width: 14px; height: 14px; }
+.mute-all:hover { background: rgba(255, 255, 255, .14); }
+.mute-all.on { background: rgba(255, 138, 155, .16); border-color: rgba(255, 138, 155, .45); color: var(--danger); }
+.lbl-name { display: inline-flex; align-items: center; gap: 8px; }
+.tl-labels .lbl[data-track="video"] .tctl { top: calc(50% - 24px); transform: none; }

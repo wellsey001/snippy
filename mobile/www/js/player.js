@@ -105,7 +105,7 @@ class Player {
       const el = R.elementFor(w.clip, keep);
       used.push(el);
       // Crossfading sound during a transition.
-      let vol = w.clip.volume ?? 1;
+      let vol = p.muteClips ? 0 : (w.clip.volume ?? 1);
       if (ovNow.length === 2) {
         const b = ovNow[1];
         const q = clamp((this.t - b.start) / (overlapOf(p, b.i) || 1), 0, 1);

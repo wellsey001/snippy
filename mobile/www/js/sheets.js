@@ -274,7 +274,7 @@ const Sheets = {
     openSheet('Music and sound', (b) => {
       b.append(h('button', { class: 'btn primary wide', onClick: async () => {
         const files = await pickFiles($('#pickAudio'));
-        const ms = await importFiles(files, 'Adding your music');
+        const ms = await cropSongs(await importFiles(files, 'Adding your music'));
         const m = ms[0];
         if (!m) return;
         commit();
@@ -289,7 +289,7 @@ const Sheets = {
       } }, h('span', { html: icon('music') }), 'Choose music from your phone'),
       h('p', { class: 'hint' }, 'Pick a song or any sound (a video’s sound works too). Its beat is found by itself.'));
       if (p.clips.length) {
-        b.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => { commit(); for (const c of p.clips) c.volume = 0; closeSheet(); changed(); toast('Clip sound off'); } }, h('span', { html: icon('mute') }), 'Turn clip sound off')));
+        b.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => { closeSheet(); setMuteClips(!p.muteClips); } }, h('span', { html: icon(p.muteClips ? 'volume' : 'mute') }), p.muteClips ? 'Turn clip sound back on' : 'Mute all clips')));
       }
     });
   },
@@ -442,3 +442,184 @@ Sheets.animate = function animate(c) {
   }, { tall: true });
 };
 const field_ = field;
+
+// ---------- crop a song before it's added
+// Its own screen over everything (so it can open from inside another sheet, like AutoCut's).
+// Gives back the media to use: a cropped copy, the song as it is, or null if left out.
+const CROP_MIN_LEN = 6; // shorter sounds are added as they are
+
+Sheets.cropSong = function cropSong(m) {
+  return new Promise((resolve) => {
+    const dur = m.duration;
+    const st = { a: 0, b: dur, t: 0, playing: false, drag: null, peaks: null };
+    const audio = new Audio();
+    Media.url(m.id).then((u) => { audio.src = u; });
+    const cv = h('canvas', { class: 'crop-wave', 'aria-label': 'The song. Drag the white handles to choose the part to use.' });
+    const times = h('div', { class: 'crop-times' });
+    const playBtn = h('button', { class: 'btn crop-play', 'aria-label': 'Play the part you picked', html: icon('play', 20) });
+    const lenChips = h('div', { class: 'chips' }, [15, 30, 60].filter((n) => n < dur - 0.5).map((n) => h('button', { class: 'chip', onClick: () => { st.b = Math.min(dur, st.a + n); if (st.b - st.a < n) st.a = Math.max(0, st.b - n); sync(); if (st.playing) play(st.a); } }, `${n} s`)));
+    const card = h('div', { class: 'crop-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Crop ${m.name}` },
+      h('div', { class: 'crop-head' },
+        h('button', { class: 'icon-btn', 'aria-label': 'Don\u2019t add it', html: icon('close', 22), onClick: () => done(null) }),
+        h('h3', null, 'Crop the song'),
+        h('span', { style: { width: '40px' } })),
+      h('p', { class: 'hint crop-name' }, m.name),
+      h('div', { class: 'crop-wrap' }, cv),
+      h('div', { class: 'crop-row' }, times, playBtn),
+      lenChips,
+      h('p', { class: 'hint' }, 'Drag the handles to keep just the part you want. Tap the song to listen from there.'),
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', onClick: () => done('whole') }, 'Whole song'),
+        h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, h('span', { html: icon('cut', 18) }), 'Crop')));
+    const box = h('div', { class: 'crop-screen' }, h('div', { class: 'sheet-scrim' }), card);
+    document.body.append(box);
+    hydrateIcons(box);
+
+    const ctx = cv.getContext('2d');
+    let W = 0; let H = 0; let dpr = 1;
+    const size = () => {
+      dpr = window.devicePixelRatio || 1;
+      W = cv.clientWidth; H = cv.clientHeight;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      draw();
+    };
+    const xOf = (t) => (t / dur) * W;
+    const tOf = (x) => clamp((x / W) * dur, 0, dur);
+    function draw() {
+      if (!W) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const cols = Math.floor(W / 3);
+      const pk = st.peaks;
+      for (let i = 0; i < cols; i++) {
+        const t0 = (i / cols) * dur; const t1 = ((i + 1) / cols) * dur;
+        const v = pk ? pk[Math.min(pk.length - 1, Math.floor((i / cols) * pk.length))] : 0.06;
+        const hh = Math.max(3, v * (H - 18));
+        ctx.fillStyle = t1 > st.a && t0 < st.b ? '#D98BFF' : 'rgba(255,255,255,.2)';
+        ctx.fillRect(i * 3, (H - hh) / 2, 2, hh);
+      }
+      ctx.fillStyle = 'rgba(8,6,16,.5)';
+      ctx.fillRect(0, 0, xOf(st.a), H);
+      ctx.fillRect(xOf(st.b), 0, W - xOf(st.b), H);
+      for (const t of [st.a, st.b]) {
+        const x = clamp(xOf(t), 2, W - 2);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(x - 1.5, 0, 3, H);
+        ctx.beginPath();
+        ctx.roundRect(x - 8, H / 2 - 18, 16, 36, 6);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(0,0,0,.35)';
+        ctx.fillRect(x - 2.5, H / 2 - 7, 1.5, 14);
+        ctx.fillRect(x + 1, H / 2 - 7, 1.5, 14);
+      }
+      ctx.fillStyle = '#FFD166';
+      ctx.fillRect(clamp(xOf(st.t), 0, W - 2), 0, 2, H);
+    }
+    function sync() {
+      st.a = clamp(st.a, 0, Math.max(0, dur - 1));
+      st.b = clamp(st.b, st.a + 1, dur);
+      times.innerHTML = '';
+      times.append(h('b', null, `${fmt(st.a, true)} \u2013 ${fmt(st.b, true)}`), h('small', null, `${fmt(st.b - st.a, true)} long`));
+      draw();
+    }
+    function play(from) {
+      st.t = from;
+      audio.currentTime = from;
+      audio.play().then(() => { st.playing = true; playBtn.innerHTML = icon('pause', 20); }).catch(() => {});
+    }
+    function stop() { audio.pause(); st.playing = false; playBtn.innerHTML = icon('play', 20); draw(); }
+    playBtn.addEventListener('click', () => (st.playing ? stop() : play(st.a)));
+    let raf = 0;
+    const tick = () => {
+      if (st.playing) {
+        st.t = audio.currentTime;
+        if (st.t >= st.b || audio.ended) { stop(); st.t = st.a; }
+        draw();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    const localX = (e) => e.clientX - cv.getBoundingClientRect().left;
+    let downX = 0;
+    cv.addEventListener('pointerdown', (e) => {
+      const x = localX(e);
+      downX = x;
+      const da = Math.abs(x - xOf(st.a)); const db = Math.abs(x - xOf(st.b));
+      st.drag = Math.min(da, db) <= 28 ? (da <= db ? 'a' : 'b') : 'tap';
+      cv.setPointerCapture(e.pointerId);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!st.drag || st.drag === 'tap') return;
+      const t = tOf(localX(e));
+      if (st.drag === 'a') st.a = Math.min(t, st.b - 1); else st.b = Math.max(t, st.a + 1);
+      sync();
+    });
+    const up = (e) => {
+      if (st.drag === 'tap' && Math.abs(localX(e) - downX) < 10) play(tOf(localX(e)));
+      else if (st.drag === 'a' && st.playing) play(st.a);
+      if (st.drag && st.drag !== 'tap') buzz();
+      st.drag = null;
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', () => { st.drag = null; });
+    window.addEventListener('resize', size);
+
+    let finished = false;
+    async function done(v) {
+      if (finished) return;
+      finished = true;
+      cancelAnimationFrame(raf);
+      audio.pause();
+      audio.removeAttribute('src');
+      window.removeEventListener('resize', size);
+      if (v && typeof v === 'object' && v.a <= 0.05 && v.b >= dur - 0.05) v = 'whole';
+      if (v && typeof v === 'object') {
+        Busy.show('Cropping', m.name, { cancel: false });
+        try {
+          const nm = await Media.cropped(m, v.a, v.b);
+          await Media.forget(m.id);
+          box.remove();
+          resolve(nm);
+        } catch (err) {
+          toast(`Couldn\u2019t crop it, so all of it is used: ${err.message}`, 4000);
+          box.remove();
+          resolve(m);
+        } finally { Busy.hide(); }
+        return;
+      }
+      box.remove();
+      if (!v) { await Media.forget(m.id); resolve(null); return; }
+      resolve(m);
+    }
+
+    requestAnimationFrame(size);
+    sync();
+    // The waveform: the loudest bit of each sliver, scaled to the song's peak.
+    Media.audioBuffer(m).then((buf) => {
+      if (!buf || finished) return;
+      const ch = buf.getChannelData(0);
+      const n = 400; const per = Math.max(1, Math.floor(ch.length / n));
+      const pk = new Float32Array(n);
+      let top = 1e-4;
+      for (let i = 0; i < n; i++) {
+        let mx = 0;
+        for (let j = i * per; j < Math.min(ch.length, (i + 1) * per); j += 8) mx = Math.max(mx, Math.abs(ch[j]));
+        pk[i] = mx; top = Math.max(top, mx);
+      }
+      st.peaks = pk.map((x) => Math.sqrt(x / top));
+      draw();
+    }).catch(() => {});
+  });
+};
+
+// Offers to crop each song in a batch just imported. Returns the media to use, in order.
+async function cropSongs(ms) {
+  const out = [];
+  for (const m of ms) {
+    if (m.kind !== 'audio' || !(m.duration >= CROP_MIN_LEN)) { out.push(m); continue; }
+    const r = await Sheets.cropSong(m);
+    if (r) out.push(r);
+  }
+  return out;
+}

@@ -120,6 +120,9 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 <summary><b>Smart tools</b></summary>
 
 - **AutoCut:** montage and talking-head edits made for you, in several versions to choose from
+- **Auto edit:** once your videos, photos and song are in a project, one press cuts it all together to the song (a few versions to pick from on Windows; tap again for another style on the phone). Undo takes you back
+- **Crop songs as you add them:** pick just the part of a song you want on a waveform before it goes in (right-click a song later to change the crop)
+- **Mute all** at the start of the video track turns every video's own sound off or back on in one go; Auto edit keeps the clips' sound under the music unless it's on
 - **AutoCut prompt (optional):** describe what you want in plain words (length, style, what to show more of or leave out, how to open and end, words someone says, topics to keep from talking clips) and AutoCut matches it, showing what it understood as you type
 - **Find Shorts:** the best moments of a long video, as captioned portrait Shorts
 - **Templates:** Quick cuts, Smooth travel, Hype, Memories, Photo slideshow and Day in my life, cut to your song

@@ -1570,6 +1570,22 @@ ipcMain.handle('sfx:make', async (_e, id) => {
   return asFile(out);
 });
 
+// A cropped copy of a song, made when it's imported (lossless, with tiny fades so the ends don't click).
+ipcMain.handle('audio:crop', async (_e, src, a, b) => {
+  a = Math.max(0, Number(a) || 0);
+  b = Number(b);
+  if (!(b > a + 0.2)) throw new Error('The crop is too short');
+  const out = cachePath('cropped-audio', src, `${a.toFixed(3)}|${b.toFixed(3)}`, 'flac');
+  if (!fs.existsSync(out)) {
+    const tmp = `${out}.part.flac`;
+    const f = Math.min(0.02, (b - a) / 4);
+    await run(FFMPEG, ['-v', 'error', '-y', '-ss', a.toFixed(3), '-i', src, '-t', (b - a).toFixed(3), '-vn', '-map', '0:a:0',
+      '-af', `afade=t=in:d=${f},afade=t=out:st=${(b - a - f).toFixed(3)}:d=${f}`, '-c:a', 'flac', tmp]);
+    fs.renameSync(tmp, out);
+  }
+  return asFile(out);
+});
+
 // Preview copies of reversed / boomerang clips: light 720p, quick to scrub.
 ipcMain.handle('derived:make', async (event, src, a, b, mode, hasAudio, id, stab) => {
   const out = cachePath('reversed', src, `${mode}|${stab || ''}|${a.toFixed(3)}|${b.toFixed(3)}`, 'mp4');

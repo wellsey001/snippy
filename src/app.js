@@ -253,8 +253,9 @@ function redo() {
 
 // ---------- import
 
-async function importPaths(paths) {
-  if (!paths.length) return;
+// opts.askCrop: offer to crop songs before they're added (for files the user picked).
+async function importPaths(paths, opts = {}) {
+  if (!paths || !paths.length) return;
   // GIFs play as stickers (with their see-through backgrounds), not as video clips.
   const gifs = paths.filter((p) => /\.gif$/i.test(p));
   if (gifs.length) {
@@ -268,8 +269,15 @@ async function importPaths(paths) {
   const added = [];
   for (const p of paths) {
     try {
-      const info = await window.api.probe(p);
+      let info = await window.api.probe(p);
       if (!info.hasVideo && !info.hasAudio) { toast(`${info.name} has no video or sound, so it was skipped`); continue; }
+      if (opts.askCrop && info.kind === 'audio' && info.duration >= CROP_MIN_LEN) {
+        const res = await cropAudioDialog(info);
+        if (!res) continue;
+        if (res !== 'whole') {
+          try { info = await cropAudioFile(info, res.a, res.b); } catch (err) { toast(`Couldn't crop ${info.name}, so all of it was added: ${cleanError(err)}`); }
+        }
+      }
       const m = { id: newId('m'), ...info };
       state.media.push(m);
       added.push(m);
@@ -291,6 +299,209 @@ async function importPaths(paths) {
   }
   renderAll();
   if (newVideo.length || newAudio.length) seek(newVideo.length ? 0 : state.playhead);
+}
+
+// ---------- crop a song before it's added
+// Shows the song's waveform with a start and an end handle. Gives { a, b } to crop,
+// 'whole' to use all of it, or null to leave the file out.
+
+const CROP_MIN_LEN = 6; // shorter sounds (effects, stings) are added as they are
+
+function parseClock(text) {
+  const s = String(text).trim();
+  if (!s) return NaN;
+  const parts = s.split(':').map(Number);
+  if (parts.some((x) => !Number.isFinite(x))) return NaN;
+  return parts.reduce((acc, x) => acc * 60 + x, 0);
+}
+
+function cropAudioDialog(info, init = null) {
+  return new Promise((resolve) => {
+    const dur = info.duration;
+    const st = { a: init ? init.a : 0, b: init ? init.b : dur, levels: null, drag: null, playing: false, t: init ? init.a : 0 };
+    const audio = new Audio(info.url);
+    audio.preload = 'auto';
+    const W = 560, H = 120;
+    const cv = h('canvas', { class: 'crop-wave', width: W * 2, height: H * 2, 'aria-label': 'Song waveform. Drag the handles to choose the part to use.' });
+    const startIn = h('input', { class: 'crop-time', type: 'text', 'aria-label': 'Start', spellcheck: 'false' });
+    const endIn = h('input', { class: 'crop-time', type: 'text', 'aria-label': 'End', spellcheck: 'false' });
+    const lenOut = h('span', { class: 'crop-len' });
+    const playBtn = h('button', { class: 'btn crop-play', title: 'Play the part you picked (Space)' }, 'Play');
+    const lens = [15, 30, 60].filter((n) => n < dur - 0.5).map((n) => h('button', {
+      class: 'btn small', title: `Keep ${n} seconds from the start handle`,
+      onClick: () => { st.b = Math.min(dur, st.a + n); if (st.b - st.a < n) st.a = Math.max(0, st.b - n); sync(); },
+    }, `${n}s`));
+    const card = h('div', { class: 'modal-card crop-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cropTitle' },
+      h('h2', { id: 'cropTitle' }, init ? `Crop ${info.name}` : `Crop ${info.name} before adding it?`),
+      h('p', { class: 'hint' }, 'Drag the handles (or type the times) to keep just the part you want. Click the waveform to listen from there.'),
+      h('div', { class: 'crop-wrap' }, cv),
+      h('div', { class: 'crop-row' },
+        h('label', {}, 'Start ', startIn), h('label', {}, 'End ', endIn), lenOut,
+        h('span', { class: 'grow' }), ...lens, playBtn),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', onClick: () => done(null) }, init ? 'Cancel' : 'Don\'t add it'),
+        h('span', { class: 'grow' }),
+        init ? null : h('button', { class: 'btn', onClick: () => done('whole') }, 'Use the whole song'),
+        h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, init ? 'Crop' : 'Crop and add')));
+    const modal = h('div', { class: 'modal crop-modal' }, card);
+    document.body.append(modal);
+
+    const ctx = cv.getContext('2d');
+    const xOf = (t) => (t / dur) * W;
+    const tOf = (x) => clamp((x / W) * dur, 0, dur);
+    function draw() {
+      ctx.setTransform(2, 0, 0, 2, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const lv = st.levels;
+      const cols = Math.floor(W / 3);
+      let peak = 0.0001;
+      if (lv) for (const v of lv) peak = Math.max(peak, v);
+      for (let i = 0; i < cols; i++) {
+        const t0 = (i / cols) * dur;
+        const t1 = ((i + 1) / cols) * dur;
+        let v = 0.04;
+        if (lv) {
+          let s = 0, n = 0;
+          for (let k = Math.floor(t0 / LEVEL_HOP); k < Math.min(lv.length, Math.ceil(t1 / LEVEL_HOP)); k++) { s = Math.max(s, lv[k]); n++; }
+          if (n) v = Math.max(0.04, Math.sqrt(s / peak));
+        }
+        const hgt = v * (H - 16);
+        const inside = t1 > st.a && t0 < st.b;
+        ctx.fillStyle = inside ? '#D98BFF' : 'rgba(255,255,255,.18)';
+        ctx.fillRect(i * 3, (H - hgt) / 2, 2, hgt);
+      }
+      // dim outside the crop
+      ctx.fillStyle = 'rgba(6,5,14,.45)';
+      ctx.fillRect(0, 0, xOf(st.a), H);
+      ctx.fillRect(xOf(st.b), 0, W - xOf(st.b), H);
+      // handles
+      for (const t of [st.a, st.b]) {
+        const x = clamp(xOf(t), 1.5, W - 1.5);
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(x - 1.5, 0, 3, H);
+        ctx.beginPath();
+        ctx.roundRect(x - 6, H / 2 - 14, 12, 28, 4);
+        ctx.fill();
+      }
+      // playhead
+      ctx.fillStyle = '#FFD166';
+      ctx.fillRect(clamp(xOf(st.t), 0, W - 2), 0, 2, H);
+    }
+    function sync() {
+      st.a = clamp(st.a, 0, dur);
+      st.b = clamp(st.b, st.a + 0.5, dur);
+      if (st.b - st.a < 0.5) st.a = Math.max(0, st.b - 0.5);
+      if (document.activeElement !== startIn) startIn.value = fmtShort(Math.round(st.a * 10) / 10);
+      if (document.activeElement !== endIn) endIn.value = fmtShort(Math.round(st.b * 10) / 10);
+      lenOut.textContent = `${fmtShort(Math.round((st.b - st.a) * 10) / 10)} long`;
+      draw();
+    }
+    const fromInput = (el, key) => {
+      const v = parseClock(el.value);
+      if (Number.isFinite(v)) { st[key] = v; sync(); }
+    };
+    startIn.addEventListener('change', () => { fromInput(startIn, 'a'); startIn.value = fmtShort(Math.round(st.a * 10) / 10); });
+    endIn.addEventListener('change', () => { fromInput(endIn, 'b'); endIn.value = fmtShort(Math.round(st.b * 10) / 10); });
+
+    function play(from) {
+      st.t = from;
+      audio.currentTime = from;
+      audio.play().then(() => { st.playing = true; playBtn.textContent = 'Stop'; }).catch(() => {});
+    }
+    function stop() { audio.pause(); st.playing = false; playBtn.textContent = 'Play'; draw(); }
+    playBtn.addEventListener('click', () => (st.playing ? stop() : play(st.a)));
+    let raf = 0;
+    const tick = () => {
+      if (st.playing) {
+        st.t = audio.currentTime;
+        if (st.t >= st.b || audio.ended) { stop(); st.t = st.a; }
+        draw();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    const xAt = (e) => (e.clientX - cv.getBoundingClientRect().left) * (W / cv.getBoundingClientRect().width);
+    cv.addEventListener('pointerdown', (e) => {
+      const x = xAt(e);
+      const da = Math.abs(x - xOf(st.a)), db = Math.abs(x - xOf(st.b));
+      if (Math.min(da, db) <= 10) st.drag = da <= db ? 'a' : 'b';
+      else { st.drag = null; play(tOf(x)); draw(); return; }
+      cv.setPointerCapture(e.pointerId);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const x = xAt(e);
+      cv.style.cursor = st.drag || Math.min(Math.abs(x - xOf(st.a)), Math.abs(x - xOf(st.b))) <= 10 ? 'ew-resize' : 'pointer';
+      if (!st.drag) return;
+      st[st.drag] = tOf(x);
+      if (st.drag === 'a') st.a = Math.min(st.a, st.b - 0.5); else st.b = Math.max(st.b, st.a + 0.5);
+      sync();
+    });
+    const endDrag = () => {
+      if (st.drag === 'a' && st.playing) play(st.a);
+      st.drag = null;
+    };
+    cv.addEventListener('pointerup', endDrag);
+    cv.addEventListener('pointercancel', endDrag);
+
+    const onKey = (e) => {
+      e.stopPropagation(); // the editor's own shortcuts wait until this closes
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+      else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); if (e.target === startIn || e.target === endIn) e.target.blur(); else done({ a: st.a, b: st.b }); }
+      else if (e.key === ' ' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); if (st.playing) stop(); else play(st.a); }
+    };
+    window.addEventListener('keydown', onKey, true);
+
+    function done(v) {
+      cancelAnimationFrame(raf);
+      audio.pause();
+      audio.removeAttribute('src');
+      window.removeEventListener('keydown', onKey, true);
+      modal.remove();
+      if (v && typeof v === 'object' && v.a <= 0.05 && v.b >= dur - 0.05) v = 'whole';
+      resolve(v);
+    }
+
+    sync();
+    window.api.audioLevels(info.path).then((l) => { st.levels = l; draw(); }).catch(() => {});
+    setTimeout(() => card.querySelector('.btn.primary').focus(), 50);
+  });
+}
+
+const cropLabel = (name, a, b) => `${name.replace(/\.[^.]+$/, '')} (${fmtShort(Math.round(a))}–${fmtShort(Math.round(b))})`;
+
+// Makes the cropped copy and returns the media info for it (remembering the original).
+async function cropAudioFile(info, a, b) {
+  const orig = info.cropOf || { path: info.path, url: info.url, name: info.name, duration: info.duration };
+  const r = await window.api.cropAudio(orig.path, a, b);
+  const probed = await window.api.probe(r.path);
+  return { ...probed, name: cropLabel(orig.name, a, b), cropOf: { ...orig, a, b } };
+}
+
+// Crop a song that's already in the project (from its right-click menu).
+async function recropMedia(m) {
+  const orig = m.cropOf || { path: m.path, url: m.url, name: m.name, duration: m.duration };
+  const res = await cropAudioDialog({ ...orig, duration: orig.duration }, { a: m.cropOf ? m.cropOf.a : 0, b: m.cropOf ? m.cropOf.b : m.duration });
+  if (!res) return;
+  const oldStart = m.cropOf ? m.cropOf.a : 0;
+  let next;
+  try {
+    next = res === 'whole' ? { ...(await window.api.probe(orig.path)), name: orig.name, cropOf: null }
+      : await cropAudioFile({ ...m, cropOf: orig }, res.a, res.b);
+  } catch (err) { toast(`Couldn't crop it: ${cleanError(err)}`); return; }
+  commit();
+  const shift = (res === 'whole' ? 0 : res.a) - oldStart;
+  Object.assign(m, { path: next.path, url: next.url, name: next.name, duration: next.duration, cropOf: next.cropOf || undefined, levels: null, proxyUrl: undefined });
+  if (!m.cropOf) delete m.cropOf;
+  for (const it of [...state.audio, ...state.overlays].filter((x) => x.mediaId === m.id)) {
+    const len = it.out - it.in;
+    it.in = clamp(it.in - shift, 0, Math.max(0, m.duration - 0.1));
+    it.out = Math.min(m.duration, it.in + len);
+  }
+  loadLevels(m);
+  markDirty();
+  renderAll();
+  toast(res === 'whole' ? `Using all of ${m.name} again` : `Cropped to ${fmtShort(Math.round(res.b - res.a))}`);
 }
 
 const PHOTO_LEN = 3; // seconds a photo stays on screen when first added
@@ -5953,7 +6164,7 @@ async function homeAutoCut(paths) {
   newProject();
   setAspect(homeAcShape === 'auto' ? '9:16' : homeAcShape);
   hideHome(true);
-  await importPaths(paths);
+  await importPaths(paths, { askCrop: true });
   if (!state.media.some((m) => m.kind !== 'audio')) { toast('Those files couldn\'t be used. Pick some videos or photos.'); return; }
   if (homeAcShape === 'auto') setAspect(shapeOfClips());
   openAutoCut();
@@ -6519,7 +6730,7 @@ function serialize() {
     app: 'snippy',
     version: 1,
     aspect: state.aspect,
-    media: state.media.map((m) => ({ id: m.id, path: m.path })),
+    media: state.media.map((m) => (m.cropOf ? { id: m.id, path: m.path, cropOf: { path: m.cropOf.path, name: m.cropOf.name, duration: m.cropOf.duration, a: m.cropOf.a, b: m.cropOf.b } } : { id: m.id, path: m.path })),
     clips: state.clips,
     texts: state.texts,
     audio: state.audio,
@@ -6628,8 +6839,13 @@ async function openProject(file, opts = {}) {
     try {
       infos[ref.id] = await window.api.probe(ref.path);
     } catch {
+      // A cropped song is made again from the original if the copy has gone.
+      if (ref.cropOf) {
+        try { infos[ref.id] = await cropAudioFile({ ...ref.cropOf, cropOf: ref.cropOf }, ref.cropOf.a, ref.cropOf.b); continue; } catch { /* relinked below */ }
+      }
       missingRefs.push(ref);
     }
+    if (ref.cropOf && infos[ref.id]) Object.assign(infos[ref.id], { name: cropLabel(ref.cropOf.name, ref.cropOf.a, ref.cropOf.b), cropOf: ref.cropOf });
   }
   if (missingRefs.length) Object.assign(infos, await relinkMissing(missingRefs));
   const missing = missingRefs.filter((r) => !infos[r.id]).map((r) => baseName(r.path));
@@ -6838,7 +7054,7 @@ function renderAll() {
   applyTrackLook();
 }
 
-$('#importBtn').addEventListener('click', async () => importPaths(await window.api.pickFiles()));
+$('#importBtn').addEventListener('click', async () => importPaths(await window.api.pickFiles(), { askCrop: true }));
 $('#exportBtn').addEventListener('click', exportVideo);
 
 // ---------- button feel: ripples, sparks and drop-ins
@@ -7029,7 +7245,7 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   document.body.classList.remove('dragging-files');
   const paths = [...e.dataTransfer.files].map((f) => window.api.pathForFile(f)).filter(Boolean);
-  importPaths(paths);
+  importPaths(paths, { askCrop: true });
 });
 
 new ResizeObserver(fitStage).observe($('#stageWrap'));
@@ -7321,6 +7537,7 @@ $('#mediaList').addEventListener('contextmenu', (e) => {
     { label: m.kind === 'audio' ? 'Add at the playhead' : 'Add to the end of the video', onClick: () => addToTimeline(m.id) },
     { label: 'Open in the source viewer (pick the part you want)', onClick: () => openSource(m.id) },
     m.kind === 'audio' ? null : { label: 'Add as an overlay at the playhead', onClick: () => addToTimeline(m.id, true) },
+    m.kind === 'audio' ? { label: m.cropOf ? 'Change the crop…' : 'Crop…', onClick: () => recropMedia(m) } : null,
     '-',
     { label: 'Show in folder', onClick: () => window.api.showInFolder(m.path) },
     {
@@ -8767,7 +8984,7 @@ async function acBuildMontage(o) {
     // A song you picked plays clean: the clips' own sound is off (each can be turned back up), so
     // nothing jumps around under the music at the cuts, and the music stays at one level instead
     // of dipping and swelling with the noise in the footage.
-    if (musicId && !muteClips) {
+    if (musicId && !muteClips && !o.keepClipSound) {
       for (const c of state.clips) c.volume = 0;
       const mu = state.audio.find((a) => a.mediaId === musicId);
       if (mu) { delete mu.duck; delete mu.duckTo; mu.volume = 1; }
@@ -8875,9 +9092,10 @@ async function acBuildTalking(o, win) {
   return variants;
 }
 
-async function acGo(reshuffle = false) {
+// preset: ready-made options (Auto edit) instead of the ones in the AutoCut window.
+async function acGo(reshuffle = false, preset = null) {
   if (ac.busy) return;
-  const o = reshuffle ? { ...ac.opts, seed: ac.opts.seed + 1 } : {
+  const o = reshuffle ? { ...ac.opts, seed: ac.opts.seed + 1 } : preset || {
     kind: ac.kind, picks: ac.picks.filter((id) => mediaById(id)), maxLen: Number($('#acLen').value) || 0,
     title: $('#acTitleText').value, captions: $('#acCaps').checked, bed: $('#acBed').checked, seed: Math.floor(Math.random() * 1e6), music: $('#acMusic').value,
     ask: parsePrompt($('#acPrompt').value),
@@ -8898,7 +9116,7 @@ async function acGo(reshuffle = false) {
   const win = jobWindow('AutoCut', () => { ac.cancel = true; window.api.cancelCaptions(); if (window.api.cancelMatch) window.api.cancelMatch(); });
   try {
     if (!reshuffle) {
-      try { localStorage.setItem('snippy.acPrompt', $('#acPrompt').value); } catch { /* not kept */ }
+      if (!preset) try { localStorage.setItem('snippy.acPrompt', $('#acPrompt').value); } catch { /* not kept */ }
       o.musicId = await acResolveMusic(o.music);
       o.clipSound = o.music === 'clip' || (o.music === 'auto' && !o.musicId);
     }
@@ -8926,6 +9144,7 @@ async function acGo(reshuffle = false) {
     acShowBar();
     acShow(reshuffle ? Math.min(ac.active, variants.length - 1) : 0);
     if (o.kind === 'talking' && (ac.talkNote || ac.topicNote)) toast(ac.topicNote || ac.talkNote);
+    return true;
   } catch (err) {
     undoStack.length = undoLen;
     if (!reshuffle) restore(ac.before);
@@ -8944,6 +9163,28 @@ async function acGo(reshuffle = false) {
     ac.busy = false;
     acInternal = false;
   }
+}
+
+// Auto edit: one press cuts everything in the project to the song on the audio track.
+// The clips keep their own sound under the music unless the video track is muted.
+async function autoEdit() {
+  if (ac.busy) return;
+  closeSmart();
+  pause();
+  const visual = state.media.filter((m) => m.kind !== 'audio');
+  if (!visual.length) { toast('Add your videos and photos first, then press Auto edit'); return; }
+  const longest = (list) => list.filter(Boolean).sort((x, y) => y.duration - x.duration)[0] || null;
+  const song = longest(state.audio.map((a) => mediaById(a.mediaId)).filter((m) => m && m.kind === 'audio'))
+    || longest(state.media.filter((m) => m.kind === 'audio' && m.duration > 8));
+  const footage = visual.reduce((n, m) => n + (isImage(m) ? PHOTO_LEN : m.duration), 0);
+  const muted = trackGain('video') === 0;
+  const music = song ? song.id : (!muted && visual.some((m) => m.hasAudio && !isImage(m)) ? 'clip' : '');
+  const ok = await acGo(false, {
+    kind: 'montage', picks: visual.map((m) => m.id), title: '', captions: false, bed: false, ask: null,
+    maxLen: song ? Math.round(Math.min(song.duration, Math.max(8, footage)) * 10) / 10 : 0,
+    seed: Math.floor(Math.random() * 1e6), music, keepClipSound: !muted, autoEdit: true,
+  });
+  if (ok) toast(`Auto edit made ${ac.variants.length} versions. Pick one above the timeline, or Undo to go back.`);
 }
 
 function acShowBar() {
@@ -8969,6 +9210,7 @@ function acShow(i) {
 function acClose() { $('#acBar').hidden = true; ac.variants = []; }
 
 $('#acBtn').addEventListener('click', openAutoCut);
+$('#autoEditBtn').addEventListener('click', autoEdit);
 $('#acCancel').addEventListener('click', () => { $('#acModal').hidden = true; });
 $('#acGo').addEventListener('click', () => acGo(false));
 $('#acShuffle').addEventListener('click', () => { pause(); acGo(true); });
@@ -10796,6 +11038,17 @@ function textAnimSections(x, discrete) {
 
 // ---------- track controls: lock, hide, mute, solo and height
 
+// The Mute all button: the main video track and the overlay videos together.
+function allVideosMuted() {
+  return Boolean(tk('video').mute) && (!state.overlays.some((o) => mediaById(o.mediaId) && mediaById(o.mediaId).hasAudio) || Boolean(tk('overlay').mute));
+}
+function muteAllVideos(on) {
+  setTrack('video', 'mute', on);
+  // Overlay videos too, when there are any with sound (so an empty overlay row isn't marked muted).
+  if (!on || state.overlays.some((o) => mediaById(o.mediaId) && mediaById(o.mediaId).hasAudio)) setTrack('overlay', 'mute', on);
+  toast(on ? 'All videos muted' : 'Videos\' sound back on');
+}
+
 function setTrack(k, what, value) {
   state.tracks = state.tracks || {};
   const t = { ...(state.tracks[k] || {}) };
@@ -10849,6 +11102,18 @@ function drawTrackHeads() {
       }, svg));
     }
     lbl.classList.toggle('has-on', TRACK_HAS[k].some((w) => tk(k)[w]));
+    if (k === 'video') {
+      let mb = lbl.querySelector('.mute-all');
+      if (!mb) {
+        mb = h('button', { class: 'mute-all', onClick: (e) => { e.stopPropagation(); muteAllVideos(!allVideosMuted()); } });
+        lbl.append(mb);
+      }
+      const on = allVideosMuted();
+      mb.classList.toggle('on', on);
+      mb.setAttribute('aria-pressed', String(on));
+      mb.title = on ? 'The videos\' own sound is off. Click to turn it back on.' : 'Turn off the sound of every video (music and voiceovers keep playing)';
+      mb.innerHTML = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TRACK_ICON.mute(on)}</svg><span>${on ? 'Unmute all' : 'Mute all'}</span>`;
+    }
     lbl.oncontextmenu = (e) => {
       e.preventDefault();
       openCtx(e.clientX, e.clientY, [

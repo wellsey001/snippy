@@ -241,5 +241,50 @@ const Media = (() => {
     return r;
   }
 
-  return { add, load, get, url, strip, audioBuffer, mono, beats, liveliness, items, kindOf, seekTo, once };
+  // A cropped copy of a song (from a to b seconds), as its own media. Tiny fades keep the ends from clicking.
+  async function cropped(m, a, b) {
+    const buf = await audioBuffer(m);
+    if (!buf) throw new Error('This song couldn\u2019t be read');
+    const sr = buf.sampleRate;
+    const i0 = Math.max(0, Math.floor(a * sr));
+    const i1 = Math.min(buf.length, Math.floor(b * sr));
+    const n = Math.max(1, i1 - i0);
+    const chans = Math.min(2, buf.numberOfChannels);
+    const data = [];
+    for (let c = 0; c < chans; c++) data.push(buf.getChannelData(c));
+    const wav = new DataView(new ArrayBuffer(44 + n * chans * 2));
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) wav.setUint8(o + i, t.charCodeAt(i)); };
+    str(0, 'RIFF'); wav.setUint32(4, 36 + n * chans * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, chans, true); wav.setUint32(24, sr, true);
+    wav.setUint32(28, sr * chans * 2, true); wav.setUint16(32, chans * 2, true); wav.setUint16(34, 16, true);
+    str(36, 'data'); wav.setUint32(40, n * chans * 2, true);
+    const fade = Math.min(Math.floor(sr * 0.02), Math.floor(n / 4));
+    let o = 44;
+    for (let i = 0; i < n; i++) {
+      const g = i < fade ? i / fade : i >= n - fade ? (n - 1 - i) / fade : 1;
+      for (let c = 0; c < chans; c++) {
+        const v = Math.max(-1, Math.min(1, data[c][i0 + i] * g));
+        wav.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+        o += 2;
+      }
+    }
+    const base = m.name.replace(/\.[^.]+$/, '');
+    const label = `${base} (${fmt(Math.round(a))}\u2013${fmt(Math.round(b))})`;
+    const nm = await add(new File([wav.buffer], `${base} cropped.wav`, { type: 'audio/wav' }));
+    nm.name = label;
+    nm.cropOf = { name: m.name, a, b };
+    await Store.putMedia(nm);
+    return nm;
+  }
+
+  // Lets go of media nothing uses (a song that was swapped for its cropped copy).
+  async function forget(id) {
+    items.delete(id);
+    audioBufs.delete(id);
+    if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
+    await Store.deleteMedia(id).catch(() => {});
+    await Store.deleteBlob(id).catch(() => {});
+  }
+
+  return { add, load, get, url, strip, audioBuffer, mono, beats, liveliness, items, kindOf, seekTo, once, cropped, forget };
 })();

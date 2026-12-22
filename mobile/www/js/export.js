@@ -33,7 +33,7 @@ const Exporter = {
     const starts = clipStarts(p);
     for (let i = 0; i < p.clips.length; i++) {
       const c = p.clips[i];
-      const vol = c.volume ?? 1;
+      const vol = p.muteClips ? 0 : (c.volume ?? 1);
       const m = Media.get(c.mediaId);
       if (!m || m.kind !== 'video' || vol <= 0) continue;
       const buf = await Media.audioBuffer(m);

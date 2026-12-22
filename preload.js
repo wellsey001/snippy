@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('api', {
   cancelCutout: () => ipcRenderer.invoke('cutout:cancel'),
   detectBeats: (filePath, start, end) => ipcRenderer.invoke('beats:detect', filePath, start, end),
   audioLevels: (filePath) => ipcRenderer.invoke('audio:levels', filePath),
+  cropAudio: (filePath, a, b) => ipcRenderer.invoke('audio:crop', filePath, a, b),
   findProxy: (filePath) => ipcRenderer.invoke('proxy:find', filePath),
   makeVoice: (filePath, fx) => ipcRenderer.invoke('voice:make', filePath, fx),
   listSoundEffects: () => ipcRenderer.invoke('sfx:list'),

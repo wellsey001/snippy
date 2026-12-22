@@ -106,6 +106,20 @@ const Timeline = {
         tb.onclick = (e) => { e.stopPropagation(); Sheets.transition(App.p.clips.indexOf(c)); };
       }
     });
+    // Mute all, at the very start of the video row (like CapCut's)
+    if (p.clips.length) {
+      const mb = this.keyed(main, 'mute-all', () => h('button', { class: 'mute-all', onClick: (e) => { e.stopPropagation(); buzz(); setMuteClips(!App.p.muteClips); } }));
+      const on = Boolean(p.muteClips);
+      if (mb.dataset.on !== String(on)) {
+        mb.dataset.on = String(on);
+        mb.classList.toggle('on', on);
+        mb.setAttribute('aria-pressed', String(on));
+        mb.setAttribute('aria-label', on ? 'Clips muted. Tap to turn their sound back on.' : 'Mute all clips');
+        mb.innerHTML = `${icon(on ? 'mute' : 'volume', 20)}<small>${on ? 'Muted' : 'Mute all'}</small>`;
+      }
+      mb.style.left = `${pad - 64}px`;
+    }
+    main.classList.toggle('muted', Boolean(p.muteClips));
     if (!p.clips.length) {
       const hint = this.keyed(main, 'hint', () => h('button', { class: 'row-hint', style: { height: '62px' }, onClick: addClips }, '+ Add videos and photos'));
       hint.style.left = `${pad}px`;

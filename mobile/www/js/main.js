@@ -80,11 +80,22 @@ function changed({ save = true, timeline = true } = {}) {
 }
 function commit() { if (App.p) History.snap(App.p); }
 
+// Mute all: every clip's own sound off (or back on), keeping each clip's volume for later.
+function setMuteClips(on) {
+  const p = App.p;
+  if (!p) return;
+  commit();
+  if (on) p.muteClips = true; else delete p.muteClips;
+  changed();
+  if (App.player) App.player.dirty = true;
+  toast(on ? 'All clips muted' : 'Clip sound back on');
+}
+
 async function saveProject() {
   const p = App.p;
   if (!p) return;
   p.updated = Date.now();
-  p.media = [...new Set([...p.clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId)])];
+  p.media = [...new Set([...p.clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId), ...(p.autoPicks || []).filter((id) => Media.get(id))])];
   const first = p.clips[0] && Media.get(p.clips[0].mediaId);
   try {
     await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: p.updated, thumb: first ? first.thumb : null, length: videoLen(p), data: p });
@@ -297,6 +308,7 @@ const Toolbar = {
       bar.append(
         tool('plus', 'Add clips', addClips),
         tool('music', 'Music', () => Sheets.music()),
+        tool('wand', 'Auto edit', autoEdit, 'hot'),
         tool('text', 'Text', () => Sheets.addText()),
         tool('captions', 'Captions', () => Sheets.captions()),
         tool('sparkle', 'Effects', () => Sheets.effects(null)),

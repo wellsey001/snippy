@@ -59,7 +59,7 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
       songBtn.append(h('span', { html: icon('music', 26) }), h('span', null, h('b', null, st.song ? st.song.name : 'Choose a song'), h('small', null, st.song ? `${fmt(st.song.duration)} · tap to change` : 'Optional: without one, the clips keep their own sound')));
     };
     songBtn.addEventListener('click', async () => {
-      const ms = await importFiles(await pickFiles($('#pickAudio')), 'Adding your song');
+      const ms = await cropSongs(await importFiles(await pickFiles($('#pickAudio')), 'Adding your song'));
       if (ms[0]) { st.song = ms[0]; drawSong(); }
     });
     drawSong();
@@ -146,7 +146,8 @@ const AutoCut = {
         const x = picked[k];
         const m = Media.get(x.id);
         const a = m.kind === 'image' ? 0 : clamp(x.a, 0, Math.max(0, m.duration - len));
-        return { id: uid('c'), mediaId: m.id, in: a, out: m.kind === 'image' ? len : Math.min(m.duration, a + len), speed: 1, volume: st.song ? 0 : 1, look: style.look };
+        // With a song the clips go quiet, unless Auto edit was asked to keep their sound under it.
+        return { id: uid('c'), mediaId: m.id, in: a, out: m.kind === 'image' ? len : Math.min(m.duration, a + len), speed: 1, volume: st.song ? (st.keepClipSound ? 0.3 : 0) : 1, look: style.look };
       });
       // 4. Transitions, centred on the beat (the switch happens halfway through).
       clips.forEach((c, i) => {
@@ -185,6 +186,7 @@ const AutoCut = {
       Busy.hide();
       if (existing) { App.player.setProject(p); App.player.seek(0); select(null); changed(); }
       else { p.name = 'AutoCut video'; await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: Media.get(clips[0].mediaId).thumb, data: p }); await openProject(p); }
+      if (st.note) { toast(st.note, 5000); return; }
       toast(`${clips.length} shots${beats ? `, cut to ${Math.round(bpm)} beats a minute` : ''}. Tap play!${unwatched ? ` (${unwatched} clip${unwatched === 1 ? '' : 's'} couldn\u2019t be watched, so they\u2019re used as they are.)` : ''}`, 4500);
     } catch (err) {
       Busy.hide();
@@ -192,3 +194,28 @@ const AutoCut = {
     }
   },
 };
+
+// Auto edit: one tap cuts everything in the project to the song on the timeline. Each tap tries the
+// next style. The clips keep their own sound under the music, unless Mute all is on.
+const AUTO_EDIT_STYLES = ['Energetic', 'Smooth', 'Cinematic', 'Memories'];
+async function autoEdit() {
+  const p = App.p;
+  if (!p) return;
+  App.player.pause && App.player.pause();
+  const ids = [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => c.mediaId)])];
+  const visual = ids.map(Media.get).filter((m) => m && m.kind !== 'audio');
+  if (!visual.length) { toast('Add your videos and photos first, then tap Auto edit'); return; }
+  const songs = p.audio.map((a) => Media.get(a.mediaId)).filter((m) => m && m.kind === 'audio').sort((x, y) => y.duration - x.duration);
+  const song = songs[0] || null;
+  // Everything it can choose from is remembered, so the next tap can use clips this one left out.
+  p.autoPicks = visual.map((m) => m.id);
+  const k = ((p.autoStyle ?? -1) + 1) % AUTO_EDIT_STYLES.length;
+  const style = AUTO_EDIT_STYLES[k];
+  await AutoCut.make({
+    picks: p.autoPicks, song, style, len: 'song', prompt: '', keepClipSound: !p.muteClips,
+    note: `Auto edit: ${style} style${song ? `, cut to ${song.name}` : ''}. Tap Auto edit again for another style, or undo.`,
+  }, p);
+  App.p.autoStyle = k;
+  App.p.autoPicks = p.autoPicks;
+  saveProject();
+}

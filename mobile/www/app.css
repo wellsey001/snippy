@@ -228,7 +228,7 @@ textarea.input:focus, input.input:focus { border-color: var(--accent); }
 
 /* Crop a song before adding it */
 .crop-screen { position: fixed; inset: 0; z-index: 60; }
-.crop-card { position: absolute; left: 0; right: 0; bottom: 0; background: var(--panel); border-radius: 22px 22px 0 0; border-top: 1px solid var(--line); padding: 6px 16px calc(18px + var(--bottom, 0px)); animation: up .22s cubic-bezier(.2, .9, .3, 1); box-shadow: 0 -10px 40px rgba(0, 0, 0, .5); }
+.crop-card { position: absolute; left: 0; right: 0; bottom: 0; max-height: 94vh; overflow-y: auto; background: var(--panel); border-radius: 22px 22px 0 0; border-top: 1px solid var(--line); padding: 6px 16px calc(18px + var(--bottom, 0px)); animation: up .22s cubic-bezier(.2, .9, .3, 1); box-shadow: 0 -10px 40px rgba(0, 0, 0, .5); }
 .crop-head { display: flex; align-items: center; justify-content: space-between; }
 .crop-head h3 { margin: 0; font-size: 17px; }
 .crop-name { margin: 0 0 10px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

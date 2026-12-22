@@ -8906,16 +8906,19 @@ async function acBuildMontage(o) {
       lens.push(k * beatLen);
       left -= k * beatLen;
     }
+    // Every clip and photo picked gets a shot: with more of them than shots, the longest shots are split.
+    lens.splice(0, lens.length, ...coverSlots(lens, sources.length));
     // Moments well apart (up to 3 s, as the footage allows), so two shots from the same clip don't look like a skip.
     const want = lens.reduce((a, b) => a + b, 0);
     const usable = ms.reduce((n, m) => n + (isImage(m) ? PHOTO_LEN : m.duration), 0);
     const gap = clamp((usable - want) / Math.max(1, lens.length), 1, 3);
     // Weak moments (shaky, soft, the very start or end of a clip) are left out rather than used to fill time.
-    const good = (p) => p.v > -1.5;
-    let picked = pickHighlights(sources, lens, gap).filter(good);
+    // (Each clip's own best moment stays even if it's weak, so every clip is used.)
+    const good = (p) => p.v > -1.5 || p.cover;
+    let picked = pickHighlights(sources, lens, gap, true).filter(good);
     const got = (list) => list.reduce((a, p) => a + p.b - p.a, 0);
     if (got(picked) < want * 0.85) {
-      const tighter = pickHighlights(sources, lens, 1).filter(good);
+      const tighter = pickHighlights(sources, lens, 1, true).filter(good);
       if (got(tighter) > got(picked)) picked = tighter;
     }
     if (!picked.length) continue;

@@ -230,10 +230,34 @@ function templateSlots({ beats, bpm = 120, pattern, maxLen }) {
 
 // The liveliest moments. sources: [{ id, step, score: [...] }]. Picks one window per shot length
 // (longest first), never overlapping and at least minGap apart, then returns them in time order.
-function pickHighlights(sources, lens, minGap = 1) {
+// cover: every source gets a shot first (its best moment, the liveliest sources taking the longest
+// shots), and those shots are marked cover: true; the shots left over go to the best moments anywhere.
+function pickHighlights(sources, lens, minGap = 1, cover = false) {
   const taken = [];
   const free = (id, a, b) => !taken.some((t) => t.id === id && a < t.b + minGap && b > t.a - minGap);
-  const order = lens.map((len, i) => ({ len, i })).sort((x, y) => y.len - x.len);
+  let order = lens.map((len, i) => ({ len, i })).sort((x, y) => y.len - x.len);
+  const bestIn = (src, len) => {
+    let best = null;
+    const n = Math.max(1, Math.round(len / src.step));
+    for (let k = 0; k + n <= Math.max(n, src.score.length); k++) {
+      const a = k * src.step;
+      const b = a + len;
+      if (!free(src.id, a, b)) continue;
+      let sum = 0;
+      for (let j = k; j < Math.min(k + n, src.score.length); j++) sum += src.score[j];
+      const v = sum / n;
+      if (!best || v > best.v) best = { id: src.id, a, b, v };
+    }
+    return best;
+  };
+  if (cover) {
+    const peak = (src) => Math.max(...src.score);
+    for (const src of [...sources].sort((x, y) => peak(y) - peak(x))) {
+      if (!order.length) break;
+      const best = bestIn(src, order[0].len);
+      if (best) { taken.push({ ...best, cover: true }); order = order.slice(1); }
+    }
+  }
   for (const { len } of order) {
     let best = null;
     for (const src of sources) {
@@ -253,6 +277,19 @@ function pickHighlights(sources, lens, minGap = 1) {
   return taken.sort((x, y) => (x.id === y.id ? x.a - y.a : sources.findIndex((s) => s.id === x.id) - sources.findIndex((s) => s.id === y.id)));
 }
 
+// Splits the longest shots in half until there are at least n (so every clip can have one),
+// keeping shots at least minLen long. Halves of a shot on the beat land on the beat in between.
+function coverSlots(slots, n, minLen = 0.45) {
+  const out = [...slots];
+  while (out.length < n) {
+    let k = 0;
+    for (let i = 1; i < out.length; i++) if (out[i] > out[k]) k = i;
+    if (!out.length || out[k] / 2 < minLen) break;
+    out.splice(k, 1, out[k] / 2, out[k] / 2);
+  }
+  return out;
+}
+
 // Loudness and movement → one liveliness score per step (each part scaled to its own spread).
 function livelyScore(loud, motion) {
   const z = (a) => {
@@ -266,4 +303,4 @@ function livelyScore(loud, motion) {
   return raw.map((_, i) => { let s = 0; let n = 0; for (let j = Math.max(0, i - 1); j <= Math.min(raw.length - 1, i + 1); j++) { s += raw[j]; n++; } return s / n; });
 }
 
-if (typeof module !== 'undefined') module.exports = { templateSlots, pickHighlights, livelyScore, CURVE_PRESETS, curveAt, curveSamples, isFlatCurve, keptRanges, rippleTime, fillFor, planReframe, RAMP_PRESETS, RAMP_MIN, RAMP_MAX, rampSegs, rampLength, rampSrcAt, rampTimeAt, rampSpeedAt, rampExpr };
+if (typeof module !== 'undefined') module.exports = { templateSlots, pickHighlights, coverSlots, livelyScore, CURVE_PRESETS, curveAt, curveSamples, isFlatCurve, keptRanges, rippleTime, fillFor, planReframe, RAMP_PRESETS, RAMP_MIN, RAMP_MAX, rampSegs, rampLength, rampSrcAt, rampTimeAt, rampSpeedAt, rampExpr };

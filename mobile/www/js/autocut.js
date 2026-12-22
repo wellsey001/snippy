@@ -127,10 +127,14 @@ const AutoCut = {
       const rel = beats ? beats.map((b) => b - first) : null;
       let pattern = style.pattern;
       if (ask.slowmo === false && style.pattern.length > 1) pattern = [style.pattern[0]];
-      const slots = templateSlots({ beats: rel, bpm, pattern, maxLen });
+      let slots = templateSlots({ beats: rel, bpm, pattern, maxLen });
       if (!slots.length) slots.push(Math.min(maxLen, 3));
-      // 3. A moment for every shot.
-      let picked = pickHighlights(sources, slots, 1);
+      // Every clip and photo you picked gets at least one shot: if there are more of them than shots,
+      // the longest shots are split (still on the beat) to make room.
+      slots = coverSlots(slots, sources.length);
+      // 3. A moment for every shot (each clip's best moment first, then the best of the rest).
+      let picked = pickHighlights(sources, slots, 1, true);
+      const left = sources.length - new Set(picked.map((x) => x.id)).size;
       if (picked.length < slots.length) picked = picked.concat(pickHighlights(sources, slots.slice(picked.length), 0));
       while (picked.length < slots.length) picked.push(picked[picked.length % Math.max(1, picked.length)] || { id: ms[0].id, a: 0, b: slots[0] });
       const mix = ask.order === 'story' ? false : ask.order === 'mix' ? true : style.mix;
@@ -180,14 +184,17 @@ const AutoCut = {
         const lead = beats ? Math.min(first, CUT_LEAD) : 0;
         p.audio.push({ id: uid('a'), mediaId: st.song.id, start: beats ? Number((CUT_LEAD - lead).toFixed(3)) : 0, in: first - lead, out: Math.min(st.song.duration, first - lead + total), volume: 1, fadeIn: 0, fadeOut: Math.min(2, total / 4), beats: beats || undefined, bpm });
       }
-      if (style.fx) p.effects.push({ id: uid('e'), effect: style.fx, start: 0, dur: total, k: style.fxK });
+      // The beat effect: the style's own, or a gentle beat zoom when asked for one (Auto edit).
+      const beatFx = style.fx ? { effect: style.fx, k: style.fxK } : st.beatFx ? { effect: 'beatzoom', k: 0.22 } : null;
+      if (beatFx && st.beatFx !== false) p.effects.push({ id: uid('e'), effect: beatFx.effect, start: 0, dur: total, k: beatFx.k });
       if (ask.title) p.texts.push({ id: uid('t'), kind: 'text', text: ask.title, start: 0, dur: Math.min(3, total), size: 9, position: 'center', color: '#FFFFFF', font: 'default', anim: 'zoom', out: 'fade', loop: 'none', wordFx: 'none', caps: true, box: false, hlColor: '#FFD84D', align: 'center' });
       p.media = [...new Set([...clips.map((c) => c.mediaId), ...p.audio.map((a) => a.mediaId)])];
       Busy.hide();
       if (existing) { App.player.setProject(p); App.player.seek(0); select(null); changed(); }
       else { p.name = 'AutoCut video'; await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: Media.get(clips[0].mediaId).thumb, data: p }); await openProject(p); }
-      if (st.note) { toast(st.note, 5000); return; }
-      toast(`${clips.length} shots${beats ? `, cut to ${Math.round(bpm)} beats a minute` : ''}. Tap play!${unwatched ? ` (${unwatched} clip${unwatched === 1 ? '' : 's'} couldn\u2019t be watched, so they\u2019re used as they are.)` : ''}`, 4500);
+      const short = left > 0 ? ` ${left} of your clips didn\u2019t fit: try a longer part of the song.` : '';
+      if (st.note) { toast(st.note + short, 5000); return; }
+      toast(`${clips.length} shots${beats ? `, cut to ${Math.round(bpm)} beats a minute` : ''}.${short} Tap play!${unwatched ? ` (${unwatched} clip${unwatched === 1 ? '' : 's'} couldn\u2019t be watched, so they\u2019re used as they are.)` : ''}`, 4500);
     } catch (err) {
       Busy.hide();
       if (err.message !== 'cancelled') toast(`AutoCut didn’t finish: ${err.message}`, 5000);
@@ -195,9 +202,9 @@ const AutoCut = {
   },
 };
 
-// Auto edit: one tap cuts everything in the project to the song on the timeline. Each tap tries the
-// next style. The clips keep their own sound under the music, unless Mute all is on.
-const AUTO_EDIT_STYLES = ['Energetic', 'Smooth', 'Cinematic', 'Memories'];
+// Auto edit: one tap cuts everything in the project to the song on the timeline, in the style picked
+// on the "how long?" screen (remembered), with the beat effect on or off. The clips keep their own
+// sound under the music, unless Mute all is on.
 async function autoEdit() {
   const p = App.p;
   if (!p) return;
@@ -209,10 +216,14 @@ async function autoEdit() {
   // The song an earlier Auto edit took a part of comes back, so its whole length can be picked again.
   const full = (p.autoSong && Media.get(p.autoSong)) || songs[0] || null;
   let song = full;
-  // How long: the whole song, or just a part of it.
+  const opt = { style: AC_STYLES[p.autoStyleName] ? p.autoStyleName : 'Energetic', beatFx: p.autoBeatFx !== false };
+  const extra = h('div', { class: 'ae-opts' },
+    field('Style', chips(Object.keys(AC_STYLES).map((k) => [k, k]), opt.style, (v) => { opt.style = v; })),
+    h('label', { class: 'switch-row' }, h('span', null, h('b', null, 'Beat effect'), h('small', null, 'The picture pulses to the music')),
+      (() => { const x = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'Beat effect' }); x.checked = opt.beatFx; x.addEventListener('change', () => { opt.beatFx = x.checked; }); return x; })()));
   if (full && full.duration >= CROP_MIN_LEN) {
     const res = await Sheets.cropSong(full, {
-      keep: true, init: p.autoPart || null, title: 'Auto edit: how long?',
+      keep: true, init: p.autoPart || null, title: 'Auto edit', extra,
       hint: 'Use the whole song, or drag the handles to cut the video to just part of it. Tap the song to listen.',
       whole: `Whole song (${fmt(full.duration)})`, crop: 'Use this part',
     });
@@ -233,14 +244,14 @@ async function autoEdit() {
   }
   // Everything it can choose from is remembered, so the next tap can use clips this one left out.
   p.autoPicks = visual.map((m) => m.id);
-  const k = ((p.autoStyle ?? -1) + 1) % AUTO_EDIT_STYLES.length;
-  const style = AUTO_EDIT_STYLES[k];
+  p.autoStyleName = opt.style;
+  p.autoBeatFx = opt.beatFx;
+  const keep = {};
+  for (const key of ['autoPicks', 'autoSong', 'autoPart', 'autoPartId', 'autoStyleName', 'autoBeatFx']) keep[key] = p[key];
   await AutoCut.make({
-    picks: p.autoPicks, song, style, len: 'song', prompt: '', keepClipSound: !p.muteClips,
-    note: `Auto edit: ${style} style${song ? `, cut to ${song.name}` : ''}. Tap Auto edit again for another style, or undo.`,
+    picks: p.autoPicks, song, style: opt.style, len: 'song', prompt: '', keepClipSound: !p.muteClips, beatFx: opt.beatFx,
+    note: `Auto edit: ${opt.style}${opt.beatFx && song ? ' with the beat effect' : ''}${song ? `, cut to ${song.name}` : ''}. Undo takes you back.`,
   }, p);
-  App.p.autoStyle = k;
-  App.p.autoPicks = p.autoPicks;
-  for (const key of ['autoSong', 'autoPart', 'autoPartId']) if (p[key] !== undefined) App.p[key] = p[key]; else delete App.p[key];
+  for (const [key, v] of Object.entries(keep)) if (v !== undefined) App.p[key] = v; else delete App.p[key];
   saveProject();
 }

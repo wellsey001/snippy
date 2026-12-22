@@ -469,12 +469,14 @@ Sheets.cropSong = function cropSong(m, opts = {}) {
       h('div', { class: 'crop-wrap' }, cv),
       h('div', { class: 'crop-row' }, times, playBtn),
       lenChips,
+      opts.extra || null,
       h('p', { class: 'hint' }, opts.hint || 'Drag the handles to keep just the part you want. Tap the song to listen from there.'),
       h('div', { class: 'btn-row' },
         h('button', { class: 'btn', onClick: () => done('whole') }, opts.whole || 'Whole song'),
         h('button', { class: 'btn primary', onClick: () => done({ a: st.a, b: st.b }) }, h('span', { html: icon('cut', 18) }), opts.crop || 'Crop')));
     const box = h('div', { class: 'crop-screen' }, h('div', { class: 'sheet-scrim' }), card);
     document.body.append(box);
+    $('#toast').hidden = true; // a message left over would sit on top of the choices
     hydrateIcons(box);
 
     const ctx = cv.getContext('2d');

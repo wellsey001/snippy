@@ -168,15 +168,30 @@ const Media = (() => {
 
   // How lively each moment of a video is (every `step` seconds): movement and loudness, with
   // dark and blurry moments marked down. For AutoCut.
+  // One video element for all the watching. Phones only have a few video decoders, and a new element
+  // per clip can run them out on a long AutoCut (the next clip then never loads and times out).
+  let probe = null;
+  function probeVideo(fresh) {
+    if (fresh && probe) { probe.removeAttribute('src'); probe.load(); probe = null; }
+    if (!probe) { probe = document.createElement('video'); probe.muted = true; probe.playsInline = true; probe.preload = 'auto'; }
+    return probe;
+  }
+
   async function liveliness(m, onProgress, step = 0.5) {
     const key = `lively1:${m.id}`;
     const hit = await Store.getCache(key);
     if (hit) return hit;
     if (m.kind === 'image') return { step: m.duration, score: [0.5] };
-    const v = document.createElement('video');
-    v.muted = true; v.playsInline = true; v.preload = 'auto';
-    v.src = await url(m.id);
-    await once(v, 'loadeddata');
+    let v = probeVideo(false);
+    try {
+      v.src = await url(m.id);
+      await once(v, 'loadeddata');
+    } catch {
+      // A stuck decoder: start again with a fresh element, once
+      v = probeVideo(true);
+      v.src = await url(m.id);
+      await once(v, 'loadeddata', 25000);
+    }
     const W = 64; const H = 36;
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -203,9 +218,12 @@ const Media = (() => {
     }
     if (motion.length > 1) motion[0] = motion[1];
     v.removeAttribute('src'); v.load();
-    // Loudness per step.
+    // Loudness per step. The decoded sound is let go afterwards unless something else already had it:
+    // kept for every clip of a long AutoCut, it runs the phone out of memory.
     const loud = new Array(n).fill(-40);
+    const had = audioBufs.has(m.id);
     const buf = await audioBuffer(m);
+    if (!had) audioBufs.delete(m.id);
     if (buf) {
       const ch = buf.getChannelData(0);
       for (let k = 0; k < n; k++) {

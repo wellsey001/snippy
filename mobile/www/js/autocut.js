@@ -96,12 +96,23 @@ const AutoCut = {
     try {
       // 1. The lively moments in each clip.
       const sources = [];
+      let unwatched = 0;
       for (let i = 0; i < ms.length; i++) {
         if (Busy.cancelled) throw new Error('cancelled');
         const m = ms[i];
-        Busy.update(i / ms.length, `Watching ${m.name}`);
-        const a = await Media.liveliness(m, (q) => Busy.update((i + q) / ms.length));
+        Busy.update(i / ms.length, `Watching ${i + 1} of ${ms.length}`);
+        let a;
+        try {
+          a = await Media.liveliness(m, (q) => Busy.update((i + q) / ms.length));
+        } catch {
+          // One clip that won't load shouldn't sink the whole video: use it as it is, without the watching
+          unwatched++;
+          const n = Math.max(1, Math.floor((m.duration || 3) / 0.5));
+          a = { step: 0.5, score: new Array(n).fill(0.5) };
+        }
         sources.push({ id: m.id, step: a.step, score: a.score.map((v) => v + (Math.random() - 0.5) * 0.6), m });
+        // Let the phone breathe between clips, so decoders and memory get handed back
+        if (m.kind !== 'image') await sleep(60);
       }
       // 2. The beat.
       let beats = null; let bpm = 120; let first = 0;
@@ -174,7 +185,7 @@ const AutoCut = {
       Busy.hide();
       if (existing) { App.player.setProject(p); App.player.seek(0); select(null); changed(); }
       else { p.name = 'AutoCut video'; await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: Media.get(clips[0].mediaId).thumb, data: p }); await openProject(p); }
-      toast(`${clips.length} shots${beats ? `, cut to ${Math.round(bpm)} beats a minute` : ''}. Tap play!`, 3500);
+      toast(`${clips.length} shots${beats ? `, cut to ${Math.round(bpm)} beats a minute` : ''}. Tap play!${unwatched ? ` (${unwatched} clip${unwatched === 1 ? '' : 's'} couldn\u2019t be watched, so they\u2019re used as they are.)` : ''}`, 4500);
     } catch (err) {
       Busy.hide();
       if (err.message !== 'cancelled') toast(`AutoCut didn’t finish: ${err.message}`, 5000);

@@ -48,6 +48,7 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 - **Versions**: go back to an earlier copy of a project. On Windows a copy is kept at each save (Project, Earlier versions)
 - **Plan and film**: a storyboard of scenes, a camera with your script scrolling on screen (teleprompter), several takes per scene to compare, and one tap to put the best ones together
 - **Templates**: the same six ready-made styles as on Windows, cut to your music
+- **Person**: blur or replace what's behind someone, make them glow or stand out in colour, put words behind them, or show only the person on top of another clip. It runs on the phone
 - **Cut the pauses**, **freeze frame**, every caption in one list with find and replace, and guides showing what TikTok, Reels, Shorts or WhatsApp buttons will cover
 
 **You need:** Android 8 or newer with an up-to-date "Android System WebView" (it updates from the Play Store).
@@ -222,6 +223,7 @@ The same build keeps the **components-v1** release up to date. It holds FFmpeg a
 
 ## Credits
 
+- Finding people on the phone: [MediaPipe Selfie Segmentation](https://google.github.io/mediapipe/solutions/selfie_segmentation) by Google (Apache 2.0)
 - [Electron](https://www.electronjs.org) and [FFmpeg](https://ffmpeg.org). The Windows FFmpeg build is from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), via [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static)
 - AI models run with [Transformers.js](https://github.com/huggingface/transformers.js):
   - captions: [Whisper](https://huggingface.co/onnx-community/whisper-base_timestamped)

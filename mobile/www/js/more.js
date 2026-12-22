@@ -48,6 +48,7 @@ Sheets.overLook = function overLook(o) {
       slider('Size', { min: 0.05, max: 1.5, step: 0.01, value: now.w, format: pct, onInput: (v) => set({ w: v }) }),
       slider('See-through', { min: 0.05, max: 1, step: 0.05, value: now.opacity, format: pct, onInput: (v) => set({ opacity: v }) }),
       o.emoji ? null : field('Shape', chips([['none', 'As it is'], ['soft', 'Rounded'], ['circle', 'Circle']], o.round || 'none', (v) => { if (v === 'none') delete o.round; else o.round = v; changed(); })),
+      o.emoji ? null : field('Show', chips([['all', 'The whole picture'], ['only', 'Only the person']], o.cut ? 'only' : 'all', (v) => { if ((v === 'only') !== Boolean(o.cut)) { if (v === 'only') { o.cut = { mode: 'only' }; Sheets.personCheck(o); } else delete o.cut; changed(); } })),
       field('Place', chips([['tl', 'Top left'], ['tr', 'Top right'], ['c', 'Middle'], ['bl', 'Bottom left'], ['br', 'Bottom right']], '', (v) => {
         const m = o.mediaId && Media.get(o.mediaId);
         const { W, H } = App.player.renderer;

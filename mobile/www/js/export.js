@@ -168,12 +168,18 @@ const Exporter = {
       } else toast('This phone can’t encode sound here, so the video will be silent.', 5000);
       // Pictures.
       const N = Math.max(1, Math.round(total * fps));
+      const people = p.clips.some((c) => wantsPerson(p, c)) || (p.overlays || []).some((o) => o.cut);
+      if (people) {
+        Busy.update(0, 'Getting the person finder ready\u2026');
+        try { await People.load(); } catch { toast('The person finder couldn\u2019t start, so backgrounds are left as they are', 5000); }
+      }
       for (let k = 0; k < N; k++) {
         if (Busy.cancelled) throw new Error('cancelled');
         if (failed) throw failed;
         const t = Math.min(total - 0.0005, k / fps);
         this.at = { k, t, clip: null, m: null, stage: 'frame' };
         await this.ready(p, R, t, fps);
+        if (people) await R.findPeople(p, t);
         R.frame(p, t);
         const frame = new VideoFrame(R.canvas, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
         venc.encode(frame, { keyFrame: k % (fps * 2) === 0 });

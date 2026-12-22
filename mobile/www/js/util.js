@@ -89,6 +89,7 @@ const ICONS = {
   board: '<rect x="3" y="4" width="7" height="7" rx="1.500"/><rect x="14" y="4" width="7" height="7" rx="1.500"/><path d="M3 15h7M3 19h5M14 15h7M14 19h5"/>',
   tpl: '<rect x="3" y="4" width="18" height="16" rx="2.500"/><path d="M3 9h18M9 9v11"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  person: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5.500 19.500c.8-3.700 3.300-5.500 6.500-5.500s5.700 1.800 6.500 5.500"/><path d="M3 7V4h3M18 4h3v3M3 17v3M21 17v3"/>',
   flag: '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   shuffle: '<path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.7 2.2-3 4-3H21"/><path d="M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>',

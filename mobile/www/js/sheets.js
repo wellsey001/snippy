@@ -330,6 +330,11 @@ const Sheets = {
         field('Colour', sw),
         slider('Size', { min: 2, max: 16, step: 0.1, value: x.size || 7, format: (v) => v.toFixed(1), onInput: (v) => { x.size = v; changed({ save: false }); } }),
         field('Place', chips([['top', 'Top'], ['center', 'Middle'], ['bottom', 'Bottom']], x.position || 'center', (v) => { x.position = v; x.offsetY = 0; changed(); })),
+        h('label', { class: 'switch-row' }, h('span', null, 'Behind the person', h('small', null, 'The words go behind anyone in the picture')),
+          (() => { const k = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'Behind the person' }); k.checked = Boolean(x.behind); k.addEventListener('change', () => {
+            if (k.checked) x.behind = true; else delete x.behind; changed();
+            const on = clipsAt(App.p, App.player.t); if (k.checked && on.length) Sheets.personCheck(on[on.length - 1].clip);
+          }); return k; })()),
         field('Extras', chips([['box', 'Box behind'], ['caps', 'CAPITALS'], ['none', 'Plain']], x.box ? 'box' : x.caps ? 'caps' : 'none', (v) => { x.box = v === 'box'; x.caps = v === 'caps'; changed(); })),
         anim);
       if (focus === 'anim') setTimeout(() => anim.scrollIntoView({ block: 'start' }), 260);

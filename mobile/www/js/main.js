@@ -95,7 +95,7 @@ function setMuteClips(on) {
 
 // Every file a project needs.
 function mediaIn(p) {
-  const ids = [...p.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...p.audio.map((a) => a.mediaId), ...(p.overlays || []).map((o) => o.mediaId),
+  const ids = [...p.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...p.audio.map((a) => a.mediaId), ...(p.overlays || []).map((o) => o.mediaId), ...p.clips.map((c) => c.cut && c.cut.photo),
     ...(p.autoPicks || []), p.autoSong, p.autoPartId, ...(p.board ? p.board.scenes.flatMap((s) => s.takes) : [])];
   return [...new Set(ids)].filter((id) => id && Media.get(id));
 }
@@ -356,6 +356,7 @@ const Toolbar = {
         m && m.kind === 'video' ? tool('pauses', 'Cut pauses', () => Pauses.sheet(it)) : null,
         m && m.kind === 'video' ? tool('rewind', 'Reverse', () => reverseClip(it), it.revOf ? 'hot' : '') : null,
         tool('key', 'Keyframe', () => Keys.toggle('clip', it), it.keys ? 'hot' : ''),
+        tool('person', 'Person', () => Sheets.person(it), it.cut ? 'hot' : ''),
         tool('filter', 'Filters', () => Sheets.filters(it)),
         tool('sparkle', 'Effects', () => Sheets.effects(it)),
         tool('wand', 'Animate', () => Sheets.animate(it)),

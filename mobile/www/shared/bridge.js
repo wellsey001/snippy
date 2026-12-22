@@ -53,6 +53,7 @@
         mediaId = c.revOf.mediaId; mode = 'reverse';
         b = c.revOf.out - c.in; a = Math.max(c.revOf.in, c.revOf.out - c.out);
       }
+      if (c.cut || (p.texts || []).some((x) => x.behind)) notes.add('person effects and words behind people aren\u2019t on the desktop app yet (it can remove backgrounds)');
       const adj = c.adj || {};
       const as = LOOK_AS[c.look] || {};
       const o = drop({
@@ -74,6 +75,7 @@
         continue;
       }
       if (o.rot || (o.keys || []).some((k) => k.rot)) notes.add('overlays that were turned are straight');
+      if (o.cut) notes.add('overlays that showed only the person show the whole picture');
       if (o.animIn || o.animOut) notes.add('overlays come and go without their animation');
       overlays.push(drop({ id: o.id, mediaId: o.mediaId, start: o.start, in: o.in, out: o.out, x: o.x, y: o.y, w: o.w, opacity: o.opacity ?? 1, volume: o.volume ?? 1,
         ...(o.round === 'circle' ? { shape: 'circle', cell: 1 } : o.round ? { shape: 'rounded' } : {}),

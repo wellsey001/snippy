@@ -156,7 +156,10 @@ class Renderer {
     const { W, H } = this;
     const src = this.sourceOf(c);
     if (!src) return false;
-    const target = c.fx && SnippyFx.isNew(c.fx) ? this.lctx : g;
+    // What the people in it are doing with the background (person.js).
+    const rec = wantsPerson(p, c) ? this.person(c, src) : null;
+    const newFx = Boolean(c.fx && SnippyFx.isNew(c.fx));
+    const target = newFx || (rec && ((tr.alpha ?? 1) < 1 || SnippyAnims.has(c))) ? this.lctx : g;
     if (target === this.lctx) { this.lctx.setTransform(1, 0, 0, 1, 0, 0); this.lctx.fillStyle = '#000'; this.lctx.fillRect(0, 0, W, H); }
     const look = (LOOKS.find((l) => l.id === c.look) || LOOKS[0]).css;
     const adj = c.adj || {};
@@ -197,13 +200,26 @@ class Renderer {
         t.fillRect(tr.dx || 0, tr.dy || 0, W, H);
       }
     }
-    t.filter = `${colour} ${blur ? `blur(${blur.toFixed(1)}px)` : ''}`.trim() || 'none';
-    t.translate(pl.cx + (tr.dx || 0) + ox, pl.cy + (tr.dy || 0) + oy);
-    if (scale !== 1) t.scale(scale, scale);
-    if (pl.rot) t.rotate(pl.rot);
-    t.drawImage(src.el, -pl.w / 2, -pl.h / 2, pl.w, pl.h);
+    const put = (el) => {
+      t.save();
+      t.translate(pl.cx + (tr.dx || 0) + ox, pl.cy + (tr.dy || 0) + oy);
+      if (scale !== 1) t.scale(scale, scale);
+      if (pl.rot) t.rotate(pl.rot);
+      t.drawImage(el, -pl.w / 2, -pl.h / 2, pl.w, pl.h);
+      t.restore();
+    };
+    if (rec) {
+      this.drawPeople(t, p, c, rec, colour, put, (fn) => { t.save(); t.filter = 'none'; t.translate(tr.dx || 0, tr.dy || 0); fn(); t.restore(); }, this.now);
+      this.behindDone = true;
+    } else {
+      t.filter = `${colour} ${blur ? `blur(${blur.toFixed(1)}px)` : ''}`.trim() || 'none';
+      put(src.el);
+    }
     t.restore();
-    if (target === this.lctx) {
+    if (target === this.lctx && !newFx) {
+      if (c.fx === 'grain' || c.fx === 'vhs' || c.fx === 'oldfilm') classicFx(this.lctx, c.fx, W, H, u);
+      g.save(); g.globalAlpha = alpha; g.drawImage(this.layer, 0, 0, W, H); g.restore();
+    } else if (target === this.lctx) {
       if (c.fx === 'grain' || c.fx === 'vhs' || c.fx === 'oldfilm') classicFx(this.lctx, c.fx, W, H, u);
       if (!this.fx) this.fx = new FxRunner();
       const out = this.fx.ok ? this.fx.run(this.layer, [fxPass(p, c.fx, c.fxK, u, clipLen(c), this.clipStart(p, c))]) : this.layer;
@@ -222,8 +238,10 @@ class Renderer {
     const { W, H } = this;
     const at = placeAt(o, 'over', u);
     const an = SnippyAnims.has(o) ? SnippyAnims.at(o, u, overLen(o)) : { z: 1, x: 0, y: 0, r: 0, a: 1 };
-    const src = o.emoji ? null : this.sourceOf(o);
+    let src = o.emoji ? null : this.sourceOf(o);
     if (!o.emoji && !src) return false;
+    const rec = src && o.cut ? this.person(o, src) : null;
+    if (rec) src = { ...src, el: rec.person };
     const w = at.w * W * an.z;
     g.save();
     g.globalAlpha = clamp(at.opacity * an.a, 0, 1);
@@ -250,6 +268,7 @@ class Renderer {
   // Draws the whole frame at time t onto the canvas.
   frame(p, t, { texts = true, hideText = null } = {}) {
     const { W, H, ctx } = this;
+    this.now = t; this.hideText = hideText; this.behindDone = false;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.filter = 'none';
@@ -278,7 +297,7 @@ class Renderer {
     // Text and captions on top.
     if (texts) {
       for (const x of p.texts) {
-        if (x.id === hideText || t < x.start || t >= x.start + x.dur) continue;
+        if (x.id === hideText || (x.behind && this.behindDone) || t < x.start || t >= x.start + x.dur) continue;
         ctx.save();
         try { drawCaption(ctx, W, H, x, t - x.start); } catch (err) { console.warn(err); }
         ctx.restore();

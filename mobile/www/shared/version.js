@@ -1,1 +1,1 @@
-window.SNIPPY_VERSION = "1.1.5";
+window.SNIPPY_VERSION = "1.1.6";

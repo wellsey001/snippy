@@ -3741,6 +3741,7 @@ function renderClipInspector(ins, c) {
   put(ins, 
     section('Clip',
       h('div', { class: 'clip-title' }, m.name),
+      c.compound ? null : h('div', { class: 'btn-row' }, h('button', { class: 'btn', title: 'Swap this clip for another video or photo, keeping its length and effects', onClick: () => replaceMedia('clip', c) }, 'Replace…')),
       kv('Length', fmt(clipLen(c))),
       isImage(m) ? kv('Type', 'Photo') : kv('Source in', fmt(c.in)),
       isImage(m) ? null : kv('Source out', fmt(c.out)),
@@ -4289,6 +4290,7 @@ function renderOverlayInspector(ins, o) {
   put(ins, 
     section('Overlay',
       h('div', { class: 'clip-title' }, m.name),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn', title: 'Swap this overlay for another video or photo, keeping its length, place and effects', onClick: () => replaceMedia('overlay', o) }, 'Replace…')),
       kv('Type', isImage(m) ? 'Photo' : 'Video'),
       kv('Starts at', fmt(o.start)),
       kv('Length', fmt(o.out - o.in))),
@@ -7417,13 +7419,62 @@ function editEntries(several) {
 
 function splitHere(t) { seek(t); splitAtPlayhead(); }
 
+// ---------- replace a clip or overlay with another video or photo
+// Keeps its place, length and everything done to it (effects, look, speed, motion, animations,
+// transition, keyframes). A video starts from the same point if it's long enough, otherwise from the
+// start; if it's shorter than the shot, the shot gets shorter.
+async function replaceMedia(kind, x) {
+  if (!x || (kind !== 'clip' && kind !== 'overlay')) return;
+  if (x.compound) { toast('Split this combined clip back up first, then replace a part of it'); return; }
+  let paths;
+  try { paths = await window.api.pickFiles(); } catch { paths = null; }
+  const path = paths && paths.find((q) => !/\.gif$/i.test(q));
+  if (!path) return;
+  let m = state.media.find((q) => q.path === path);
+  if (!m) {
+    let info;
+    try { info = await window.api.probe(path); } catch (err) { toast(`Couldn't read ${baseName(path)}`); return; }
+    if (!info.hasVideo) { toast(`${info.name} has no picture, so it can't replace a clip`); return; }
+    m = { id: newId('m'), ...info };
+    state.media.push(m);
+    loadLevels(m);
+    queueProxy(m);
+  }
+  if (!m.hasVideo) { toast(`${m.name} has no picture, so it can't replace a clip`); return; }
+  const oldName = (mediaById(x.mediaId) || {}).name || 'the clip';
+  const need = x.out - x.in; // source seconds the shot uses (its length, before speed)
+  const shown = kind === 'clip' ? clipLen(x) : need; // how long it's on screen
+  commit();
+  x.mediaId = m.id;
+  let shorter = false;
+  if (isImage(m)) {
+    delete x.mode; delete x.stab; // reversing and steadying are for videos
+    x.in = 0;
+    x.out = kind === 'clip' ? shown * spd(x) : need;
+  } else if (m.duration >= need) {
+    x.in = x.in + need <= m.duration ? x.in : 0;
+    x.out = x.in + need;
+  } else {
+    x.in = 0;
+    x.out = m.duration;
+    shorter = true;
+  }
+  if (kind === 'overlay') x.volume = m.hasAudio ? (x.volume || 1) : 0;
+  markDirty();
+  renderAll();
+  renderMedia();
+  refreshPreview();
+  if (kind === 'overlay') { overlayKey = null; updateOverlay(); }
+  toast(shorter ? `Replaced ${oldName} with ${m.name}. It's shorter, so the shot is now ${fmt(kind === 'clip' ? clipLen(x) : x.out - x.in)} long.` : `Replaced ${oldName} with ${m.name}, keeping its length and effects`);
+}
+
 function clipEntries(c, t) {
   const m = mediaById(c.mediaId);
   const still = !m || isImage(m);
   const vol = c.volume ?? 1;
   return [
     { title: m ? m.name : 'Clip' },
-    c.compound ? { label: 'Split back into the original clips', onClick: () => uncombineClip(c) } : null,
+    c.compound ? { label: 'Split back into the original clips', onClick: () => uncombineClip(c) } : { label: 'Replace with another video or photo…', onClick: () => replaceMedia('clip', c) },
     { label: 'Split here', key: keyHint('split'), onClick: () => splitHere(t) },
     !still && m && m.hasAudio ? (linkedAudio(c) ? { label: 'Put the sound back in the clip', onClick: () => reattachAudio(c) } : { label: 'Detach the sound', onClick: () => detachAudio(c) }) : null,
     state.clips.indexOf(c) > 0 ? { label: c.transition > 0 ? 'Change the transition into this clip…' : 'Add a transition into this clip…', onClick: () => openTransitionPop(state.clips.indexOf(c)) } : null,
@@ -7464,6 +7515,7 @@ function freeEntries(kind, x, t) {
   const n = laneCount();
   return [
     { title },
+    kind === 'overlay' ? { label: 'Replace with another video or photo…', onClick: () => replaceMedia('overlay', x) } : null,
     kind === 'audio' || kind === 'overlay' ? { label: 'Split here', key: keyHint('split'), onClick: () => splitHere(t) } : null,
     kind === 'overlay' || kind === 'sticker' || kind === 'text' ? { label: 'Track motion…', onClick: () => { select(kind, x.id); startTrackPick(x, kind); } } : null,
     kind === 'overlay' || kind === 'sticker' ? { label: 'Add or remove a keyframe here', key: keyHint('keyframe'), onClick: () => { seek(clamp(t, x.start, itemEnd(kind, x))); toggleKeyframeHere(); } } : null,

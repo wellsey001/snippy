@@ -323,6 +323,7 @@ const Toolbar = {
       const m = Media.get(it.mediaId);
       bar.append(
         tool('split', 'Split', () => Edit.split()),
+        tool('swap', 'Replace', () => Edit.replace(it)),
         m && m.kind === 'video' ? tool('speed', 'Speed', () => Sheets.speed(it)) : null,
         m && m.kind === 'video' ? tool('volume', 'Volume', () => Sheets.volume(it)) : null,
         tool('filter', 'Filters', () => Sheets.filters(it)),
@@ -365,6 +366,30 @@ const Toolbar = {
 
 // ---------- editing commands
 const Edit = {
+  // Swaps the clip's video or photo for another, keeping its place, length and everything done to it
+  // (effects, look, speed, zoom, animation, transition). A video starts from the same point if it's
+  // long enough, otherwise from its start; if it's shorter than the shot, the shot gets shorter.
+  async replace(c) {
+    const p = App.p;
+    const files = await pickFiles($('#pickMedia'));
+    if (!files.length) return;
+    const [m] = (await importFiles(files.slice(0, 1), 'Adding the new clip')).filter((x) => x.kind !== 'audio');
+    if (!m) { toast('That file can\u2019t replace a clip: pick a video or photo'); return; }
+    const old = Media.get(c.mediaId);
+    const need = c.out - c.in; // source seconds the shot uses
+    const shown = clipLen(c); // how long it's on screen
+    commit();
+    c.mediaId = m.id;
+    let shorter = false;
+    if (m.kind === 'image') { c.in = 0; c.out = shown * (c.speed || 1); } // the speed stays, for when a video goes back in
+    else if (m.duration >= need) { c.in = c.in + need <= m.duration ? c.in : 0; c.out = c.in + need; }
+    else { c.in = 0; c.out = m.duration; shorter = true; }
+    if (p.problemMedia && old && p.problemMedia === old.id) delete p.problemMedia;
+    if (m.kind === 'video') Media.strip(m).then(() => Timeline.render());
+    changed();
+    toast(shorter ? `Replaced. The new clip is shorter, so the shot is now ${fmt(clipLen(c), true)} long.` : `Replaced ${old ? old.name : 'the clip'} with ${m.name}, keeping its length and effects`, 4000);
+  },
+
   split() {
     const p = App.p;
     const t = App.player.t;

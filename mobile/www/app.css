@@ -246,3 +246,14 @@ textarea.input:focus, input.input:focus { border-color: var(--accent); }
 .mute-all.on { background: rgba(252, 165, 165, .14); border-color: rgba(252, 165, 165, .45); color: #fca5a5; }
 .row-main.muted .item.clip canvas { filter: saturate(.7) brightness(.85); }
 .tool.hot span { color: #f0abfc; }
+
+/* Export stuck on a file: which one, and the clip marked on the timeline */
+.busy-stuck { text-align: left; margin: 4px 0 10px; padding: 12px; border-radius: 14px; background: rgba(252, 165, 165, .08); border: 1px solid rgba(252, 165, 165, .35); }
+.busy-stuck p { margin: 8px 0 0; min-height: 0; }
+.busy-stuck .btn-row { margin-top: 10px; }
+.busy-stuck .btn { padding: 10px 12px; font-size: 14px; }
+.stuck-row { display: flex; gap: 12px; align-items: center; }
+.stuck-thumb { width: 54px; height: 54px; flex: none; border-radius: 10px; background: #000 center / cover no-repeat; border: 2px solid #fca5a5; }
+.stuck-row > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.stuck-row small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.clip.problem { outline: 3px solid #f87171; outline-offset: -1px; box-shadow: 0 0 14px rgba(248, 113, 113, .7); }

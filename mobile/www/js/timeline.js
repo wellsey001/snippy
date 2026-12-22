@@ -85,7 +85,7 @@ const Timeline = {
       const item = this.keyed(main, c.id, () => h('div', { 'data-kind': 'clip', 'data-id': c.id },
         h('canvas', { height: '62' }), h('span', { class: 'dur' }), h('span', { class: 'badge' }),
         h('div', { class: 'handle l', 'data-handle': 'l' }), h('div', { class: 'handle r', 'data-handle': 'r' })));
-      item.className = `item clip${isSel ? ' selected' : ''}`;
+      item.className = `item clip${isSel ? ' selected' : ''}${p.problemMedia && c.mediaId === p.problemMedia ? ' problem' : ''}`;
       item.style.left = `${pad + starts[i] * pps + 1}px`;
       item.style.width = `${w}px`;
       const cv = item.querySelector('canvas');

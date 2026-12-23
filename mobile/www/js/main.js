@@ -643,6 +643,9 @@ $('#homeSettings').addEventListener('click', () => {
     body.append(h('label', { class: 'switch-row' }, h('span', null, 'Opening animation', h('small', null, 'Plays when you open Snippy')), box),
       h('label', { class: 'switch-row' }, h('span', null, 'Smooth previews', h('small', null, 'Makes a small copy of big videos while you edit. Exports still use the full-quality originals.')), lite),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => Log.sheet() }, h('span', { html: icon('flag', 18) }), 'Report a problem')));
+    const season = h('div', { 'data-seasonal-setting': '', style: 'margin-top:14px' });
+    body.append(season);
+    if (window.Seasonal) window.Seasonal.settings();
   });
 });
 

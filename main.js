@@ -21,6 +21,7 @@ const tracker = require('./tracker');
 const { kfExpr, kfMax, hasMotion, migrateMotion } = require('./src/keyframes');
 const crypto = require('crypto');
 const report = require('./report');
+const backdrop = require('./src/backdrop');
 
 report.start(app, ipcMain);
 
@@ -448,15 +449,19 @@ function keyFilter(key) {
 // Size, position and turn of the main video (fixed, or keyframed over the clip's own time t).
 // The canvas-sized frame is turned (with see-through corners), resized, then placed over black
 // at its offset. The preview does the same with a CSS transform on the video.
-function transformFilter(m, W, H, tag) {
-  if (!m) return '';
+// under: the label of a picture to put behind (backgrounds); the clip's picture then has see-through edges.
+function transformFilter(m, W, H, tag, under = '') {
+  if (!m) m = {};
+  if (!under && !Object.keys(m).length) return '';
   migrateMotion(m);
   const keyed = Boolean(m.keys && m.keys.length);
   const still = (p, d) => !keyed && Math.abs((m[p] ?? d) - d) < 1e-4;
   const flip = `${m.flipH ? ',hflip' : ''}${m.flipV ? ',vflip' : ''}`;
   // Clip animations (zooms, slides, shakes…), added on top of the clip's own size and position.
   const A = m.anim ? anims.ffExprs(m.anim, m.anim.L, 't') : null;
-  if (!A && still('zoom', 1) && still('posX', 0) && still('posY', 0) && still('rotate', 0)) return flip;
+  const plain = !A && still('zoom', 1) && still('posX', 0) && still('posY', 0) && still('rotate', 0);
+  if (plain && !under) return flip;
+  if (plain) return `${flip}[${tag}fg];[${under}][${tag}fg]overlay=0:0:shortest=1,format=yuv420p,setsar=1`;
   const Z = A ? `(${kfExpr(m, 'zoom', 't')})*(${A.z})` : kfExpr(m, 'zoom', 't');
   const X = A ? `(${kfExpr(m, 'posX', 't')})+(${A.x})` : kfExpr(m, 'posX', 't');
   const Y = A ? `(${kfExpr(m, 'posY', 't')})+(${A.y})` : kfExpr(m, 'posY', 't');
@@ -464,7 +469,7 @@ function transformFilter(m, W, H, tag) {
   // Quick way for the usual case (zoomed in, not turned, no black edges showing): enlarge, then crop.
   // Every keyframe inside those limits keeps the whole move inside them, as the limits form a convex shape.
   const states = [m, ...(m.keys || [])].map((k) => ({ z: k.zoom ?? m.zoom ?? 1, x: k.posX ?? m.posX ?? 0, y: k.posY ?? m.posY ?? 0 }));
-  if (!A && !turns && states.every((v) => v.z >= 1 && Math.abs(v.x) <= (v.z - 1) / 2 + 1e-6 && Math.abs(v.y) <= (v.z - 1) / 2 + 1e-6)) {
+  if (!under && !A && !turns && states.every((v) => v.z >= 1 && Math.abs(v.x) <= (v.z - 1) / 2 + 1e-6 && Math.abs(v.y) <= (v.z - 1) / 2 + 1e-6)) {
     const ZW = `(trunc(${W}*(${Z})/2)*2)`;
     const ZH = `(trunc(${H}*(${Z})/2)*2)`;
     return `${flip},scale=w='${ZW}':h='${ZH}':eval=frame,` +
@@ -472,9 +477,9 @@ function transformFilter(m, W, H, tag) {
   }
   const R = turns ? `,rotate=a='(${kfExpr(m, 'rotate', 't')}${A ? `+(${A.r})` : ''})*PI/180':ow='hypot(iw,ih)':oh=ow:c=black@0` : '';
   const fades = A ? `${A.fadeIn ? `,fade=t=in:st=0:d=${A.fadeIn.toFixed(3)}:alpha=1` : ''}${A.fadeOut ? `,fade=t=out:st=${A.fadeOut.st.toFixed(3)}:d=${A.fadeOut.d.toFixed(3)}:alpha=1` : ''}` : '';
-  return `${flip},split[${tag}a][${tag}b];[${tag}b]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[${tag}bg];` +
+  return (under ? `${flip}[${tag}a];[${under}]null[${tag}bg];` : `${flip},split[${tag}a][${tag}b];[${tag}b]drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[${tag}bg];`) +
     `[${tag}a]format=rgba${R},scale=w='max(2,trunc(iw*(${Z})/2)*2)':h='max(2,trunc(ih*(${Z})/2)*2)':eval=frame${fades}[${tag}fg];` +
-    `[${tag}bg][${tag}fg]overlay=x='(W-w)/2+(${X})*W':y='(H-h)/2+(${Y})*H':eval=frame,format=yuv420p,setsar=1`;
+    `[${tag}bg][${tag}fg]overlay=x='(W-w)/2+(${X})*W':y='(H-h)/2+(${Y})*H':eval=frame${under ? ':shortest=1' : ''},format=yuv420p,setsar=1`;
 }
 
 // ---------- graphics card encoding
@@ -546,9 +551,10 @@ const BLEND_MODES = {
 };
 
 // Crop: covers the trimmed edges of the picture (shares of its width and height) with black.
-function cropFilter(cr) {
+// clear: the cropped edges are see-through (over a background) instead of black.
+function cropFilter(cr, clear = false) {
   if (!cr) return '';
-  const box = (x, y, w, h) => `drawbox=x='${x}':y='${y}':w='${w}':h='${h}':color=black:t=fill,`;
+  const box = (x, y, w, h) => `drawbox=x='${x}':y='${y}':w='${w}':h='${h}':color=black${clear ? '@0:replace=1' : ''}:t=fill,`;
   let f = '';
   if (cr.l > 0) f += box(0, 0, `iw*${cr.l.toFixed(4)}`, 'ih');
   if (cr.r > 0) f += box(`iw*${(1 - cr.r).toFixed(4)}`, 0, `iw*${cr.r.toFixed(4)}+1`, 'ih');
@@ -714,6 +720,7 @@ ipcMain.handle('export:start', async (event, project, outPath) => {
   }
   const args = ['-y', '-hide_banner'];
   const graph = [];
+  if (project.bg && project.bg.image) fs.writeFileSync(path.join(tmp, 'backdrop.png'), Buffer.from(project.bg.image.slice(project.bg.image.indexOf(',') + 1), 'base64'));
 
   // A mask on the clip: the picture shows through the mask's frames (white), and outside it is
   // black, dimmed or blurred (the same amounts as the preview).
@@ -761,11 +768,21 @@ ipcMain.handle('export:start', async (event, project, outPath) => {
       timing += `,scale=${Math.round(W / 4) * 2}:${Math.round(H / 4) * 2}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
         `minterpolate=fps=${fps}:mi_mode=mci:mc_mode=obmc:me_mode=bidir:me=epzs`;
     }
-    graph.push(
-      `[${i}:v:0]trim=start=${a}:end=${b},${timing},` +
-      `scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,${touchFilter(c.touch, i)}${cropFilter(c.crop)}${lutFilter(c.lut, tmp, `cl${i}`)}${colorFilters(c.color)}${curvesFilter(c.curve)}` +
-      `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},settb=AVTB,format=yuv420p${maskFilter(c.mask, i)}${transformFilter(c.motion, W, H, `tf${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}[v${i}]`
-    );
+    // What's behind a clip that's another shape: from the clip itself (blurred, mirrored), or a still picture.
+    if (project.bg && !(c.mask && c.mask.frames && c.mask.frames.length)) {
+      const moves = backdrop.moving(project.bg);
+      const look = `${lutFilter(c.lut, tmp, `cl${i}`)}${colorFilters(c.color)}${curvesFilter(c.curve)}`;
+      const fit = `[${i}:v:0]trim=start=${a}:end=${b},${timing},scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,${touchFilter(c.touch, i)}${look}setsar=1,fps=${fps},settb=AVTB`;
+      if (moves) graph.push(`${fit},split[bdp${i}][bdq${i}]`, `[bdq${i}]${backdrop.ff(project.bg, W, H, { tall: c.tall, tag: `bd${i}_` })},format=yuv420p[bdr${i}]`);
+      else graph.push(`${fit}[bdp${i}]`, `movie=backdrop.png,loop=loop=-1:size=1:start=0,scale=${W}:${H},setsar=1,fps=${fps},settb=AVTB,setpts=N/(${fps}*TB),trim=duration=${(len + 1).toFixed(3)},format=yuv420p[bdr${i}]`);
+      graph.push(`[bdp${i}]format=rgba,${cropFilter(c.crop, true)}pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1${transformFilter(c.motion, W, H, `tf${i}`, `bdr${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}[v${i}]`);
+    } else {
+      graph.push(
+        `[${i}:v:0]trim=start=${a}:end=${b},${timing},` +
+        `scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,${touchFilter(c.touch, i)}${cropFilter(c.crop)}${lutFilter(c.lut, tmp, `cl${i}`)}${colorFilters(c.color)}${curvesFilter(c.curve)}` +
+        `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},settb=AVTB,format=yuv420p${maskFilter(c.mask, i)}${transformFilter(c.motion, W, H, `tf${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}[v${i}]`
+      );
+    }
     const vol = (c.volume == null ? 1 : c.volume).toFixed(3);
     // Sound can't change speed smoothly in FFmpeg, so a speed curve's sound is cut into short
     // pieces, each played at that piece's own average speed.
@@ -1198,6 +1215,7 @@ async function unpackProject(file) {
     fs.mkdirSync(dir, { recursive: true });
     const r = meta.from === 'phone' ? bridge.toDesktop(meta.project) : { project: meta.project, notes: [] };
     const used = new Set([...r.project.clips, ...r.project.audio, ...r.project.overlays].map((x) => x.mediaId));
+    if (r.project.bg && r.project.bg.photo) used.add(r.project.bg.photo);
     const media = [];
     const taken = new Set();
     for (const f of meta.files) {

@@ -56,6 +56,24 @@ public class KeepAwakePlugin extends Plugin {
         call.resolve();
     }
 
+    /** The page has been drawn: Android's opening picture can go. Says how far the page's middle is from the screen's. */
+    @PluginMethod
+    public void drawn(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            JSObject r = new JSObject();
+            try {
+                android.view.View w = getBridge().getWebView();
+                android.view.View all = getActivity().getWindow().getDecorView();
+                int[] at = new int[2];
+                w.getLocationInWindow(at);
+                float dp = getActivity().getResources().getDisplayMetrics().density;
+                r.put("shift", (all.getHeight() / 2.0 - (at[1] + w.getHeight() / 2.0)) / dp);
+            } catch (Exception e) { /* it starts in the middle of the page */ }
+            MainActivity.drawn = true;
+            call.resolve(r);
+        });
+    }
+
     /** Filming a wide video: the screen turns sideways with the phone, then back to upright. */
     @PluginMethod
     public void turn(PluginCall call) {

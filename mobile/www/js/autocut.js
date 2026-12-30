@@ -9,17 +9,22 @@ const AC_STYLES = {
 };
 const CUT_LEAD = 1 / 30; // cuts land a frame early: the eye is a touch slower than the ear
 
+// Auto edit: everything in the project (or clips picked from the home screen) cut to the song. The main
+// choices are up front; which clips, a length and a description are under More options.
 Sheets.autocut = function autocut(fromHome = false, preset = null) {
   const p = fromHome ? null : App.p;
+  const cap = (n) => `${n} clip${n === 1 ? '' : 's'}`;
+  const ids = p ? [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId))])] : [];
   const st = {
-    picks: p ? [...new Set(p.clips.map((c) => c.mediaId))] : [],
-    song: null,
-    style: 'Energetic',
-    len: 'song',
-    prompt: '',
+    picks: ids.filter((id) => { const m = Media.get(id); return m && m.kind !== 'audio'; }),
+    song: null, part: null, partId: null,
+    style: p && AC_STYLES[p.autoStyleName] ? p.autoStyleName : 'Energetic',
+    beatFx: !p || p.autoBeatFx !== false,
+    len: 'song', prompt: '', keepLocked: true,
   };
-  try { st.prompt = localStorage.getItem('snippy.acPrompt') || ''; } catch { /* none */ }
-  let pool = st.picks.map(Media.get).filter(Boolean);
+  if (p && !st.picks.length) { toast('Add your videos and photos first, then tap Auto edit'); return; }
+  if (App.player) App.player.pause();
+  let pool = st.picks.map(Media.get);
   // Clips handed over by another app, with its suggested style and wording
   if (preset) {
     pool = preset.media;
@@ -27,15 +32,47 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     if (preset.style) st.style = preset.style;
     if (preset.prompt != null) st.prompt = preset.prompt;
   }
-  if (p) { const a = p.audio.find((x) => !x.voice); const s = a && Media.get(a.mediaId); if (s) st.song = s; }
+  if (p) {
+    // The song an earlier Auto edit took a part of comes back, so its whole length can be picked again.
+    const songs = p.audio.filter((x) => !x.voice).map((x) => Media.get(x.mediaId)).filter((m) => m && m.kind === 'audio').sort((x, y) => y.duration - x.duration);
+    st.song = (p.autoSong && Media.get(p.autoSong)) || songs[0] || null;
+    if (st.song && p.autoPart && p.autoSong === st.song.id) { st.part = p.autoPart; st.len = 'part'; }
+  }
+  const locked = p ? p.clips.filter((c) => c.lock).length : 0;
   // The button at the bottom and the tick at the top both make the video
   const go = async () => {
     if (!st.picks.length) { toast('Pick at least one clip'); return; }
-    if (!preset) try { localStorage.setItem('snippy.acPrompt', st.prompt); } catch { /* none */ }
     closeSheet(true);
-    await AutoCut.make(st, p);
+    if (locked && st.keepLocked) {
+      if (await Order.newMoments()) toast(`Kept your ${locked === 1 ? 'locked clip' : `${locked} locked clips`} and cut the rest again.`, 4500);
+      return;
+    }
+    let song = st.song;
+    if (song && st.len === 'part' && st.part) {
+      const old = p && p.autoPartId && Media.get(p.autoPartId); const r = st.part;
+      if (old && old.cropOf && p.autoSong === song.id && Math.abs(old.cropOf.a - r.a) < 0.05 && Math.abs(old.cropOf.b - r.b) < 0.05) song = old;
+      else {
+        Busy.show('Cutting the song', song.name, { cancel: false });
+        try { song = await Media.cropped(song, r.a, r.b); } catch (err) { toast(`Couldn\u2019t cut the song, so all of it is used: ${err.message}`, 4000); } finally { Busy.hide(); }
+      }
+    }
+    const keep = {};
+    if (p) {
+      Object.assign(keep, {
+        autoPicks: pool.map((m) => m.id), autoStyleName: st.style, autoBeatFx: st.beatFx, // clips left out can be picked next time
+        autoSong: st.song ? st.song.id : undefined, autoPart: st.len === 'part' && st.part ? st.part : undefined, autoPartId: song && song !== st.song ? song.id : undefined,
+      });
+      Object.assign(p, keep);
+    }
+    await AutoCut.make({
+      picks: st.picks, song, style: st.style, len: st.len === 'part' ? 'song' : st.len, prompt: st.prompt, keepClipSound: p ? !p.muteClips : false, beatFx: st.beatFx,
+      note: p && !st.prompt.trim() ? `Auto edit: ${st.style}${st.beatFx && song ? ' with the beat effect' : ''}${song ? `, cut to ${song.name}` : ''}. Undo takes you back.` : '',
+    }, p);
+    if (!p || App.p !== p) return;
+    for (const [key, v] of Object.entries(keep)) if (v !== undefined) p[key] = v; else delete p[key];
+    saveProject();
   };
-  openSheet('AutoCut', (b) => {
+  openSheet('Auto edit', (b) => {
     const list = h('div', { class: 'pick-list' });
     const drawPicks = () => {
       list.textContent = '';
@@ -54,13 +91,27 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     };
     drawPicks();
     const songBtn = h('button', { class: 'song' });
+    const lenBox = h('div');
+    const drawLen = () => {
+      lenBox.textContent = '';
+      const o = [['song', st.song ? 'Whole song' : 'Fit my clips']];
+      if (st.song && st.song.duration >= CROP_MIN_LEN) o.push(['part', st.part ? `Part: ${fmt(st.part.a)} to ${fmt(st.part.b)}` : 'Part of the song']);
+      o.push(['15', '15 s'], ['30', '30 s'], ['60', '1 min']);
+      lenBox.append(field('Length', chips(o, st.len, async (v) => {
+        if (v !== 'part') { st.len = v; return; }
+        const res = await Sheets.cropSong(st.song, { keep: true, init: st.part, title: 'Which part?', hint: 'Drag the handles to the part to use. Tap the song to listen.', whole: 'Whole song', crop: 'Use this part' });
+        if (res === 'whole') { st.len = 'song'; st.part = null; } else if (res) { st.part = res; st.len = 'part'; }
+        drawLen();
+      })));
+    };
     const drawSong = () => {
       songBtn.innerHTML = '';
-      songBtn.append(h('span', { html: icon('music', 26) }), h('span', null, h('b', null, st.song ? st.song.name : 'Choose a song'), h('small', null, st.song ? `${fmt(st.song.duration)} · tap to change` : 'Optional: without one, the clips keep their own sound')));
+      songBtn.append(h('span', { html: icon('music', 26) }), h('span', null, h('b', null, st.song ? st.song.name : 'Choose a song'), h('small', null, st.song ? `${fmt(st.song.duration)} \u00b7 tap to change` : 'Optional: without one, the clips keep their own sound')));
+      drawLen();
     };
     songBtn.addEventListener('click', async () => {
-      const ms = await cropSongs(await importFiles(await pickFiles($('#pickAudio')), 'Adding your song'));
-      if (ms[0]) { st.song = ms[0]; drawSong(); }
+      const ms = await importFiles(await pickFiles($('#pickAudio')), 'Adding your song');
+      if (ms[0]) { st.song = ms[0]; st.part = null; st.len = 'song'; drawSong(); }
     });
     drawSong();
     const ask = h('textarea', { class: 'input', rows: '2', maxlength: '400', placeholder: 'For example: 30 seconds, smooth, in order, add the title "Summer 2026"', 'aria-label': 'What do you want? (optional)' });
@@ -75,15 +126,24 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     };
     ask.addEventListener('input', () => { st.prompt = ask.value; showAsk(); });
     showAsk();
+    const sw = (label, small, key) => { const x = h('input', { type: 'checkbox', class: 'switch', 'aria-label': label }); x.checked = st[key]; x.addEventListener('change', () => { st[key] = x.checked; }); return h('label', { class: 'switch-row' }, h('span', null, label, h('small', null, small)), x); };
+    const askField = field('What do you want? (optional)', ask, understood);
+    const more = h('details', { class: 'more-opts' }, h('summary', null, 'More options'));
+    if (p) more.append(field('Clips to use', list));
+    more.append(askField);
+    if (preset && preset.prompt) more.open = true;
     b.append(
-      preset ? h('p', { class: 'hint', style: { marginTop: '0' } }, `${preset.media.length} clips are in. Add a song if you like, then tap \u2713 or Make my video.`) : null,
-      field('Clips', list),
+      preset ? h('p', { class: 'hint', style: { marginTop: '0' } }, `${cap(preset.media.length)} added. Add a song if you like, then tap \u2713 or Make my video.`)
+        : p ? h('p', { class: 'hint', style: { marginTop: '0' } }, `Finds the best moments in your ${cap(st.picks.length)} and cuts them together.`) : null,
+      locked ? sw(`Keep my ${locked === 1 ? 'locked clip' : `${locked} locked clips`}`, 'Keeps the cuts and changes what the other clips show', 'keepLocked') : null,
+      p ? null : field('Clips', list),
       field('Music', songBtn),
+      lenBox,
       field('Style', chips(Object.keys(AC_STYLES).map((k) => [k, k]), st.style, (v) => { st.style = v; })),
-      field('Length', chips([['song', 'Fit the song'], ['15', '15 s'], ['30', '30 s'], ['60', '1 min']], st.len, (v) => { st.len = v; })),
-      field('What do you want? (optional)', ask, understood),
+      sw('Beat effect', 'The picture pulses to the music', 'beatFx'),
+      more,
       h('button', { class: 'btn primary wide', style: { marginTop: '10px' }, onClick: go }, h('span', { html: icon('wand') }), 'Make my video'),
-      p && p.clips.length ? h('p', { class: 'hint' }, 'This replaces what’s on your timeline. You can undo it.') : null);
+      p && p.clips.length ? h('p', { class: 'hint' }, 'This replaces what\u2019s on your timeline. You can undo it.') : null);
   }, { tall: true, onDone: go });
 };
 
@@ -92,10 +152,10 @@ const AutoCut = {
     const ask = parsePrompt(st.prompt || '');
     const style = AC_STYLES[ask.style] || AC_STYLES[st.style];
     const ms = st.picks.map(Media.get).filter(Boolean);
-    Busy.show('AutoCut', 'Watching your clips…');
+    Busy.show('Auto edit', 'Watching your clips…');
     Previews.hold(true);
     try {
-      if (App.p) await Versions.keep(App.p, 'Before AutoCut');
+      if (App.p) await Versions.keep(App.p, 'Before Auto edit');
       // 1. The lively moments in each clip.
       const sources = [];
       let unwatched = 0;
@@ -193,73 +253,13 @@ const AutoCut = {
       p.media = mediaIn(p);
       Busy.hide();
       if (existing) { App.player.setProject(p); App.player.seek(0); select(null); changed(); }
-      else { p.name = 'AutoCut video'; await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: Media.get(clips[0].mediaId).thumb, data: p }); await openProject(p); }
+      else { p.name = 'Auto edit'; await Store.putProject({ id: p.id, name: p.name, aspect: p.aspect, updated: Date.now(), thumb: Media.get(clips[0].mediaId).thumb, data: p }); await openProject(p); }
       const short = left > 0 ? ` ${left} of your clips didn\u2019t fit: try a longer part of the song.` : '';
       if (st.note) { toast(st.note + short, 5000); return; }
       toast(`${clips.length} shots${beats ? `, cut to ${Math.round(bpm)} beats a minute` : ''}.${short} Tap play!${unwatched ? ` (${unwatched} clip${unwatched === 1 ? '' : 's'} couldn\u2019t be watched, so they\u2019re used as they are.)` : ''}`, 4500);
     } catch (err) {
       Busy.hide();
-      if (err.message !== 'cancelled') toast(`AutoCut didn’t finish: ${err.message}`, 5000);
+      if (err.message !== 'cancelled') toast(`Auto edit didn’t finish: ${err.message}`, 5000);
     } finally { Previews.hold(false); }
   },
 };
-
-// Auto edit: one tap cuts everything in the project to the song on the timeline, in the style picked
-// on the "how long?" screen (remembered), with the beat effect on or off. The clips keep their own
-// sound under the music, unless Mute all is on.
-async function autoEdit() {
-  const p = App.p;
-  if (!p) return;
-  // Clips you've locked stay exactly as they are: only the others are cut again.
-  const kept = p.clips.filter((c) => c.lock).length;
-  if (kept) {
-    if (await Order.newMoments()) toast(kept === 1 ? 'Kept your locked clip and cut the rest again. Unlock it to start from scratch.' : `Kept your ${kept} locked clips and cut the rest again. Unlock them to start from scratch.`, 4500);
-    return;
-  }
-  App.player.pause && App.player.pause();
-  const ids = [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId))])];
-  const visual = ids.map(Media.get).filter((m) => m && m.kind !== 'audio');
-  if (!visual.length) { toast('Add your videos and photos first, then tap Auto edit'); return; }
-  const songs = p.audio.filter((a) => !a.voice).map((a) => Media.get(a.mediaId)).filter((m) => m && m.kind === 'audio').sort((x, y) => y.duration - x.duration);
-  // The song an earlier Auto edit took a part of comes back, so its whole length can be picked again.
-  const full = (p.autoSong && Media.get(p.autoSong)) || songs[0] || null;
-  let song = full;
-  const opt = { style: AC_STYLES[p.autoStyleName] ? p.autoStyleName : 'Energetic', beatFx: p.autoBeatFx !== false };
-  const extra = h('div', { class: 'ae-opts' },
-    field('Style', chips(Object.keys(AC_STYLES).map((k) => [k, k]), opt.style, (v) => { opt.style = v; })),
-    h('label', { class: 'switch-row' }, h('span', null, h('b', null, 'Beat effect'), h('small', null, 'The picture pulses to the music')),
-      (() => { const x = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'Beat effect' }); x.checked = opt.beatFx; x.addEventListener('change', () => { opt.beatFx = x.checked; }); return x; })()));
-  if (full && full.duration >= CROP_MIN_LEN) {
-    const res = await Sheets.cropSong(full, {
-      keep: true, init: p.autoPart || null, title: 'Auto edit', extra,
-      hint: 'Use the whole song, or drag the handles to cut the video to just part of it. Tap the song to listen.',
-      whole: `Whole song (${fmt(full.duration)})`, crop: 'Use this part',
-    });
-    if (!res) return;
-    const oldPart = p.autoPartId && Media.get(p.autoPartId);
-    if (res === 'whole') delete p.autoPart;
-    else {
-      p.autoPart = res;
-      const same = oldPart && oldPart.cropOf && Math.abs(oldPart.cropOf.a - res.a) < 0.05 && Math.abs(oldPart.cropOf.b - res.b) < 0.05;
-      if (same) song = oldPart;
-      else {
-        Busy.show('Cutting the song', full.name, { cancel: false });
-        try { song = await Media.cropped(full, res.a, res.b); } catch (err) { toast(`Couldn\u2019t cut the song, so all of it is used: ${err.message}`, 4000); } finally { Busy.hide(); }
-      }
-    }
-    p.autoSong = full.id;
-    p.autoPartId = song !== full ? song.id : undefined;
-  }
-  // Everything it can choose from is remembered, so the next tap can use clips this one left out.
-  p.autoPicks = visual.map((m) => m.id);
-  p.autoStyleName = opt.style;
-  p.autoBeatFx = opt.beatFx;
-  const keep = {};
-  for (const key of ['autoPicks', 'autoSong', 'autoPart', 'autoPartId', 'autoStyleName', 'autoBeatFx']) keep[key] = p[key];
-  await AutoCut.make({
-    picks: p.autoPicks, song, style: opt.style, len: 'song', prompt: '', keepClipSound: !p.muteClips, beatFx: opt.beatFx,
-    note: `Auto edit: ${opt.style}${opt.beatFx && song ? ' with the beat effect' : ''}${song ? `, cut to ${song.name}` : ''}. Undo takes you back.`,
-  }, p);
-  for (const [key, v] of Object.entries(keep)) if (v !== undefined) App.p[key] = v; else delete App.p[key];
-  saveProject();
-}

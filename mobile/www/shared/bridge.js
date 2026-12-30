@@ -93,11 +93,10 @@
       const { voice, clean, cleanGain, ...rest } = clone(a);
       return drop({ ...rest, volume: Math.min(2, (a.volume ?? 1) * (clean ? cleanGain || 1 : 1)), fadeIn: a.fadeIn || 0, fadeOut: a.fadeOut || 0, vo: voice || undefined, ...(p.duck && !voice ? { duck: true, duckTo: p.duckTo ?? 0.25 } : {}) });
     });
-    if ((p.bg || 'blur') !== 'black' && clips.length) notes.add('the background behind pictures that don\u2019t fill the frame is black');
     if (p.endFade && clips.length) clips[clips.length - 1].endFade = p.endFade;
     return {
       project: drop({
-        app: 'snippy', version: 1, aspect, clips, overlays, stickers, audio, texts: clone(p.texts || []),
+        app: 'snippy', version: 1, bg: typeof p.bg === 'string' || !p.bg ? { mode: { black: 'none', white: 'color' }[p.bg] || 'blur', color: p.bg === 'white' ? '#ffffff' : undefined } : p.bg, aspect, clips, overlays, stickers, audio, texts: clone(p.texts || []),
         adjust: (p.effects || []).map((e) => drop({ id: e.id, start: e.start, dur: e.dur, look: 'none', effect: e.effect, fxK: e.k })), markers: [],
         tracks: p.muteClips ? { video: { mute: true } } : undefined,
       }),
@@ -153,7 +152,7 @@
     });
     return {
       project: drop({
-        name: name || 'My video', aspect: d.aspect, bg: 'black', clips, texts: clone(d.texts || []), audio, effects, overlays: over,
+        name: name || 'My video', aspect: d.aspect, bg: d.bg || { mode: 'none' }, clips, texts: clone(d.texts || []), audio, effects, overlays: over,
         endFade: clips.length && d.clips[d.clips.length - 1].endFade ? d.clips[d.clips.length - 1].endFade : undefined, duck: ducked ? true : undefined, duckTo: ducked ? ducked.duckTo : undefined, muteClips: d.tracks && d.tracks.video && d.tracks.video.mute ? true : undefined,
       }),
       notes: [...notes],

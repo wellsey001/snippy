@@ -95,7 +95,7 @@ function setMuteClips(on) {
 
 // Every file a project needs.
 function mediaIn(p) {
-  const ids = [...p.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...p.audio.map((a) => a.mediaId), ...(p.overlays || []).map((o) => o.mediaId), ...p.clips.map((c) => c.cut && c.cut.photo),
+  const ids = [...p.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...p.audio.map((a) => a.mediaId), ...(p.overlays || []).map((o) => o.mediaId), ...p.clips.map((c) => c.cut && c.cut.photo), p.bg && p.bg.photo,
     ...(p.autoPicks || []), p.autoSong, p.autoPartId, ...(p.board ? p.board.scenes.flatMap((s) => s.takes) : [])];
   return [...new Set(ids)].filter((id) => id && Media.get(id));
 }
@@ -324,7 +324,7 @@ const Toolbar = {
         tool('plus', 'Add clips', addClips),
         tool('film', 'Film', () => Film.sheet()),
         tool('music', 'Music', () => Sheets.music()),
-        tool('wand', 'Auto edit', autoEdit, 'hot'),
+        tool('wand', 'Auto edit', () => Sheets.autocut(), 'hot'),
         tool('shuffle', 'Shuffle', () => Order.shuffle()),
         tool('sort', 'Sort', () => Order.sheet()),
         tool('text', 'Text', () => Sheets.addText()),
@@ -335,9 +335,9 @@ const Toolbar = {
         tool('pauses', 'Cut pauses', () => Pauses.sheet()),
         tool('sparkle', 'Effects', () => Sheets.effects(null)),
         tool('filter', 'Filters', () => Sheets.filters(null)),
-        tool('wand', 'AutoCut', () => Sheets.autocut()),
         tool('tpl', 'Templates', () => Sheets.templates()),
         tool('board', 'Storyboard', () => Board.open()),
+        tool('backdrop', 'Background', () => Sheets.backdrop()),
         tool('canvas', 'Format', () => Sheets.format()),
         tool('history', 'Versions', () => Versions.sheet()),
       );
@@ -649,6 +649,19 @@ $('#homeSettings').addEventListener('click', () => {
   });
 });
 
+// Android shows its own still picture of the logo while the app loads. It stays until this page has been
+// drawn, with the logo in exactly the same place, so the animation carries straight on from it.
+const Opening = {
+  native() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAwake; },
+  async show() {
+    const K = this.native();
+    if (!K || !K.drawn) return;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try { const r = await K.drawn(); if (r && Number.isFinite(r.shift)) localStorage.setItem('snippy.splashShift', String(r.shift)); } catch { /* nothing to line up */ }
+  },
+};
+if (!document.documentElement.classList.contains('no-splash')) Opening.show();
+
 (async function start() {
   hydrateIcons();
   const cut = Log.unfinished();
@@ -658,6 +671,7 @@ $('#homeSettings').addEventListener('click', () => {
   await renderHome();
   $('#home').hidden = false;
   const wait = document.documentElement.classList.contains('no-splash') ? 0 : Math.max(0, 1800 - (performance.now() - t0));
+  Opening.show();
   setTimeout(() => { $('#splash').classList.add('gone'); setTimeout(() => $('#splash').remove(), 400); }, wait);
   const shared = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SharedIn;
   if (shared) shared.addListener('files', () => { takeShared().catch((e) => toast(e.message || 'Those files couldn\u2019t be opened')); });

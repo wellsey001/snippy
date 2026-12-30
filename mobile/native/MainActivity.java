@@ -3,13 +3,19 @@ package com.wellsey001.snippy;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebView;
+import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     static volatile boolean onScreen = false;
+    static volatile boolean drawn = false; // the page is up
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Android's opening picture stays until the page is ready (or 4 seconds, whatever happens).
+        drawn = false;
+        long since = android.os.SystemClock.uptimeMillis();
+        SplashScreen.installSplashScreen(this).setKeepOnScreenCondition(() -> !drawn && android.os.SystemClock.uptimeMillis() - since < 4000);
         registerPlugin(SnippySavePlugin.class);
         registerPlugin(SharedInPlugin.class);
         registerPlugin(KeepAwakePlugin.class);

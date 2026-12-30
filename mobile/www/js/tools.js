@@ -462,3 +462,47 @@ const Safe = {
 };
 Safe.init();
 window.addEventListener('resize', () => requestAnimationFrame(() => Safe.draw()));
+
+// ---------- the space around videos that are another shape
+// Zooms every clip in until it covers the frame, or puts back the whole picture.
+function fillFrame(on) {
+  const p = App.p; const a = ASPECTS[p.aspect];
+  for (const c of p.clips) {
+    const scale = (r) => { c.zoom = Number(((c.zoom || 1) * r).toFixed(4)); for (const k of c.keys || []) if (k.zoom != null) k.zoom = Number((k.zoom * r).toFixed(4)); };
+    if (c.filled) { scale(1 / c.filled); delete c.filled; }
+    const m = Media.get(c.mediaId); if (!on || !m || !m.width) continue;
+    const r = Math.max(a.w / m.width, a.h / m.height) / Math.min(a.w / m.width, a.h / m.height);
+    if (r > 1.002) { scale(r); c.filled = r; }
+  }
+}
+Sheets.backdrop = function backdrop() {
+  const p = App.p;
+  App.player.pause();
+  let told = false; const once = () => { if (!told) { told = true; commit(); } };
+  openSheet('Background', (b) => {
+    const more = h('div');
+    const set = (v, redraw = false) => { once(); p.bg = { ...SnippyBackdrop.norm(p.bg), ...v }; changed({ timeline: false }); if (redraw) draw(); };
+    const swatches = (key, now) => h('div', { class: 'swatches' }, ...SnippyBackdrop.COLORS.map((x) => h('button', { class: 'swatch', style: { background: x }, 'aria-label': `Colour ${x}`, 'aria-pressed': String(x === now), onClick: () => set({ [key]: x }, true) })),
+      (() => { const i = h('input', { type: 'color', class: 'swatch any', value: now, 'aria-label': 'Any colour' }); i.addEventListener('input', () => set({ [key]: i.value })); return i; })());
+    const choose = async () => {
+      const [m] = (await importFiles((await pickFiles($('#pickMedia'))).slice(0, 1), 'Adding the photo')).filter((x) => x.kind === 'image');
+      if (m) set({ photo: m.id }, true); else toast('Pick a photo for the background');
+    };
+    const draw = () => {
+      const bd = SnippyBackdrop.norm(p.bg);
+      more.textContent = '';
+      if (bd.mode === 'blur') more.append(slider('Blur', { min: 0, max: 1, step: 0.05, value: bd.blur, format: pct, onInput: (v) => set({ blur: v }) }));
+      if (SnippyBackdrop.moving(bd)) more.append(slider('Darken', { min: 0, max: 0.9, step: 0.05, value: bd.dark, format: pct, onInput: (v) => set({ dark: v }) }));
+      if (bd.mode === 'color') more.append(field('Colour', swatches('color', bd.color)));
+      if (bd.mode === 'grad') {
+        more.append(field('Ready-made', h('div', { class: 'swatches' }, ...SnippyBackdrop.GRADS.map(([x, y]) => h('button', { class: 'swatch', style: { background: `linear-gradient(160deg, ${x}, ${y})` }, 'aria-label': `${x} to ${y}`, 'aria-pressed': String(x === bd.color && y === bd.color2), onClick: () => set({ color: x, color2: y }, true) })))),
+          field('Top', swatches('color', bd.color)), field('Bottom', swatches('color2', bd.color2)));
+      }
+      if (bd.mode === 'photo') more.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: choose }, bd.photo && Media.get(bd.photo) ? 'Choose another photo' : 'Choose a photo')));
+    };
+    b.append(h('p', { class: 'hint' }, `Fills the space around videos and photos that aren\u2019t ${p.aspect}.`),
+      chips(SnippyBackdrop.MODES, SnippyBackdrop.norm(p.bg).mode, (v) => { set({ mode: v }, true); if (v === 'photo' && !SnippyBackdrop.norm(p.bg).photo) choose(); }), more,
+      field('Or have no space at all', chips([['whole', 'Show the whole picture'], ['fill', 'Zoom in to fill']], p.clips.some((c) => c.filled) ? 'fill' : 'whole', (v) => { once(); fillFrame(v === 'fill'); changed(); })));
+    draw();
+  });
+};

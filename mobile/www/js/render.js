@@ -181,24 +181,9 @@ class Renderer {
     if (an) { pl.w *= an.z; pl.h *= an.z; pl.cx += an.x * W; pl.cy += an.y * H; pl.rot += (an.r * Math.PI) / 180; }
     const fills = pl.w >= W - 1 && pl.h >= H - 1 && !at.rot && !at.x && !at.y;
     if (!fills) {
-      if (p.bg === 'blur') {
-        // A soft blurred copy behind: drawn tiny, then stretched (much quicker than a blur filter).
-        if (!this.bg) { this.bg = document.createElement('canvas'); this.bgx = this.bg.getContext('2d'); }
-        const bw = Math.max(8, Math.round(W / 24));
-        const bh = Math.max(8, Math.round(H / 24));
-        if (this.bg.width !== bw || this.bg.height !== bh) { this.bg.width = bw; this.bg.height = bh; }
-        const cover = Math.max(bw / src.w, bh / src.h) * 1.08;
-        this.bgx.filter = `brightness(0.62) ${colour}`.trim();
-        this.bgx.drawImage(src.el, (bw - src.w * cover) / 2, (bh - src.h * cover) / 2, src.w * cover, src.h * cover);
-        t.filter = 'none';
-        t.imageSmoothingEnabled = true;
-        t.imageSmoothingQuality = 'high';
-        t.drawImage(this.bg, tr.dx || 0, tr.dy || 0, W, H);
-      } else {
-        t.filter = 'none';
-        t.fillStyle = p.bg === 'white' ? '#fff' : '#000';
-        t.fillRect(tr.dx || 0, tr.dy || 0, W, H);
-      }
+      const bd = SnippyBackdrop.norm(p.bg);
+      const pm = bd.mode === 'photo' && Media.get(bd.photo); const ph = pm && this.image(pm);
+      SnippyBackdrop.draw(t, W, H, src, bd, { css: colour, photo: ph && ph.complete && ph.naturalWidth ? ph : null, dx: tr.dx || 0, dy: tr.dy || 0 });
     }
     const put = (el) => {
       t.save();

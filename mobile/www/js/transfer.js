@@ -11,7 +11,7 @@ const Transfer = {
       for (const k of ['autoPicks', 'autoSong', 'autoPart', 'autoPartId', 'problemMedia']) delete d[k];
       // Reversed clips travel as their originals: the desktop app reverses them itself. The phone copies go
       // too, so the project also opens on another phone.
-      const ids = [...new Set([...d.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...d.audio.map((a) => a.mediaId), ...d.overlays.map((o) => o.mediaId)])].filter(Boolean);
+      const ids = [...new Set([...d.clips.flatMap((c) => [c.mediaId, c.revOf && c.revOf.mediaId]), ...d.audio.map((a) => a.mediaId), ...d.overlays.map((o) => o.mediaId), d.bg && d.bg.photo])].filter(Boolean);
       const files = []; const blobs = [];
       for (const id of ids) {
         const m = Media.get(id) || await Store.getMedia(id);

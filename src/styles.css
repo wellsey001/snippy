@@ -1376,3 +1376,12 @@ body.resizing-cols, body.resizing-cols * { cursor: col-resize !important; user-s
 .ver-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .ver-row:hover { border-color: var(--accent, #7c5cff); }
 .ver-row span { color: var(--muted); }
+
+/* The space around clips that are another shape */
+.back-view { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.back-colour { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.back-colour input { width: 46px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.back-grads { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.back-grad { width: 40px; height: 40px; border-radius: 8px; border: 2px solid var(--line); cursor: pointer; } .back-grad[aria-pressed="true"] { border-color: #fff; }
+.ac-more { border-top: 1px solid var(--line); margin-top: 12px; }
+.ac-more > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }

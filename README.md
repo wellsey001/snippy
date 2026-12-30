@@ -21,7 +21,7 @@ Edit like CapCut, with no watermark, no account and no subscription. Everything 
 
 | | |
 |---|---|
-| **AutoCut** | Pick your clips and a song, and Snippy edits them on the beat for you, then lets you flip between finished versions (Smooth, Energetic, Cinematic, Memories). It can also turn talking clips into a tight edit with captions. Optionally, type what you want (*"30 seconds, start with the sunset, lots of the dog, no shots of the car, end where he says 'see you next time'"*) and AutoCut looks and listens through your clips to match it. |
+| **Auto edit** | Pick your clips and a song, and Snippy edits them on the beat for you, then lets you flip between finished versions (Smooth, Energetic, Cinematic, Memories). It can also turn talking clips into a tight edit with captions. Optionally, type what you want (*"30 seconds, start with the sunset, lots of the dog, no shots of the car, end where he says 'see you next time'"*) and Auto edit looks and listens through your clips to match it. |
 | **Find Shorts** | Drop in a long podcast, stream or vlog. Snippy finds the moments that work on their own and exports them as portrait Shorts with captions, the speaker kept in shot. |
 | **Auto captions** | Speech-to-text runs on your PC in about 100 languages, timed word by word, with animated caption looks (Bold box, Karaoke, Bounce, Neon and more) and auto emoji. |
 | **Keyframes and motion** | Move, zoom and turn anything straight on the preview, add keyframes with one click, and track a moving person or object so text, stickers and blur boxes follow it. |
@@ -42,7 +42,7 @@ The installer is under 1 MB and downloads the rest of Snippy while it installs. 
 1. On your phone, open the [latest release](https://github.com/wellsey001/snippy/releases/latest) and download **`Snippy-<version>.apk`**.
 2. Open it. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 
-Snippy for Android is laid out for phones: a big preview, a timeline you scroll with your thumb (pinch to zoom), and a toolbar along the bottom. It has the same editing core as the desktop app: trimming, splitting, reordering, speed, filters, transitions, clip animations, text with animations, music with beat finding, the effects library, AutoCut and auto captions. Videos export to your gallery (Movies/Snippy) using the phone's own video encoder, and everything stays on your phone. Auto captions download the speech model (about 75 MB) the first time.
+Snippy for Android is laid out for phones: a big preview, a timeline you scroll with your thumb (pinch to zoom), and a toolbar along the bottom. It has the same editing core as the desktop app: trimming, splitting, reordering, speed, filters, transitions, clip animations, text with animations, music with beat finding, the effects library, Auto edit and auto captions. Videos export to your gallery (Movies/Snippy) using the phone's own video encoder, and everything stays on your phone. Auto captions download the speech model (about 75 MB) the first time.
 
 - **Fix the sound**: one tap evens out the voices, cleans background noise and turns the music down while people talk (also on Windows, under Project, Sound)
 - **Versions**: go back to an earlier copy of a project. On Windows a copy is kept at each save (Project, Earlier versions)
@@ -128,8 +128,8 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 <details>
 <summary><b>Smart tools</b></summary>
 
-- **AutoCut:** montage and talking-head edits made for you, in several versions to choose from
-- **Auto edit:** once your videos, photos and song are in a project, one press cuts it all together to the song (the whole song, or just the part you pick on its waveform) (a few versions to pick from on Windows; on the phone, pick the style and turn the beat effect on or off). Every video and photo gets at least one shot. Undo takes you back
+- **Auto edit:** once your videos, photos and song are in a project, one press cuts it all together to the song (the whole song, or just the part you pick on its waveform) (a few versions to pick from on Windows; on the phone, pick the style and turn the beat effect on or off). Every video and photo gets at least one shot. Undo takes you back. **More options** picks the clips, sets a length, takes a description of what you want, and (on Windows) tidies up talking videos with captions
+- **Background:** choose what fills the space around clips that are another shape: a smooth blur of the video, its colours, a mirror image, a plain colour, two colours, a photo, or nothing. Or zoom in so there's no space
 - **Replace a clip:** swap a clip or overlay for another video or photo (Replace in the clip's toolbar on the phone; Replace… in the inspector or right-click menu on Windows), keeping its place, length, speed, effects, look, motion, animations and transition. A longer video opens a trim screen where you slide a fixed-length box to the part you want; photos go straight in
 - **Shuffle and sort:** one button puts your videos and photos in a random order; another sorts them by the date they were taken. If your cuts are on the beat, they stay on the beat
 - **Lock the shots you like:** Shuffle, Sort and Auto edit leave locked shots alone, and Auto edit re-cuts only the rest. "New moments" keeps the cuts and swaps what each shot shows
@@ -137,10 +137,10 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 - **Move projects between phone and PC:** "Send to my PC" on the phone (the ⋯ on a project) or "To phone" on Windows makes one `.snippypack` file with the project and everything in it; open it in the other app and carry on editing
 - **Crop songs as you add them:** pick just the part of a song you want on a waveform before it goes in (right-click a song later to change the crop)
 - **Mute all** at the start of the video track turns every video's own sound off or back on in one go; Auto edit keeps the clips' sound under the music unless it's on
-- **AutoCut prompt (optional):** describe what you want in plain words (length, style, what to show more of or leave out, how to open and end, words someone says, topics to keep from talking clips) and AutoCut matches it, showing what it understood as you type
+- **Describe it (optional, in Auto edit's More options):** describe what you want in plain words (length, style, what to show more of or leave out, how to open and end, words someone says, topics to keep from talking clips) and Auto edit matches it, showing what it understood as you type
 - **Find Shorts:** the best moments of a long video, as captioned portrait Shorts
 - **Templates:** Quick cuts, Smooth travel, Hype, Memories, Photo slideshow and Day in my life, cut to your song
-- **Auto edit:** a highlight reel from long footage
+- **Highlights:** a highlight reel from long footage
 - **Remove pauses** in talking clips
 - **Auto reframe:** follows the person when changing a landscape video to portrait or square
 - **Auto zoom-ins:** zooms in on the stressed words in talking clips (said louder, strong words, punchlines) and back out when the sentence ends, as a quick punch or a gentle push
@@ -163,7 +163,7 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 <details>
 <summary><b>Projects</b></summary>
 
-- A home screen with recent projects, AutoCut ready to drop clips on, and the version number with a **Restart to update** button once a new version has downloaded. Updates install quietly behind Snippy's own *Updating* splash, keeping the choices you made the first time (for all users or just you), then Snippy reopens by itself
+- A home screen with recent projects, Auto edit ready to drop clips on, and the version number with a **Restart to update** button once a new version has downloaded. Updates install quietly behind Snippy's own *Updating* splash, keeping the choices you made the first time (for all users or just you), then Snippy reopens by itself
 - Save and open `.snippy` projects. Auto-save keeps a copy every minute and offers it back after a crash
 - Missing files can be found again by searching a folder
 - Right-click menus everywhere, shortcuts you can change, a welcome tour, and a check-up that tests everything is working
@@ -215,7 +215,7 @@ GitHub builds the installer itself:
 2. Open **Actions** → **Release Snippy** → **Run workflow**.
 3. About 10 minutes later, the release appears on the [Releases page](https://github.com/wellsey001/snippy/releases), and installed copies offer "Restart to update".
 
-The same run builds the Android app and adds `Snippy-<version>.apk` to the release. For a test build of the phone app alone, run **Actions** → **Android app** → **Run workflow**; it lands on the **android-preview** release. The phone app's code is in `mobile/` (it shares the effects, text, beat-finding and AutoCut code with the desktop app through `mobile/scripts/sync-shared.js`).
+The same run builds the Android app and adds `Snippy-<version>.apk` to the release. For a test build of the phone app alone, run **Actions** → **Android app** → **Run workflow**; it lands on the **android-preview** release. The phone app's code is in `mobile/` (it shares the effects, text, beat-finding and Auto edit code with the desktop app through `mobile/scripts/sync-shared.js`).
 
 Android only installs an update over an app signed with the same key. Add two repository secrets (**Settings** → **Secrets and variables** → **Actions**): `ANDROID_KEYSTORE` (the keystore file, base64-encoded) and `ANDROID_KEYSTORE_PASSWORD`. Keep a copy of the keystore somewhere safe: if it's lost, phones need to uninstall Snippy before installing a new version.
 

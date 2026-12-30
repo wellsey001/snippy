@@ -202,7 +202,7 @@ const undoStack = [];
 const redoStack = [];
 let lastEditKey = null;
 
-const snapshot = () => JSON.stringify({ clips: state.clips, texts: state.texts, audio: state.audio, overlays: state.overlays, stickers: state.stickers, adjust: state.adjust || [], markers: state.markers || [] });
+const snapshot = () => JSON.stringify({ clips: state.clips, texts: state.texts, audio: state.audio, overlays: state.overlays, stickers: state.stickers, adjust: state.adjust || [], markers: state.markers || [], bg: state.bg || null });
 
 function pushHistory(snap) {
   editVersion++;
@@ -232,6 +232,7 @@ function restore(snap) {
   state.stickers = o.stickers || [];
   state.adjust = o.adjust || [];
   state.markers = o.markers || [];
+  if ('bg' in o) state.bg = o.bg;
   selection = []; state.selected = null;
   lastEditKey = null;
   markDirty();
@@ -1296,6 +1297,8 @@ function drawPixelate(p) {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, cv.width, cv.height);
   const draw = (el, alpha) => {
+    const under = el === still || el === video ? backA : backB;
+    if (under && !under.hidden) { ctx.globalAlpha = alpha; ctx.filter = 'none'; ctx.drawImage(under, 0, 0, cv.width, cv.height); }
     const nw = el.videoWidth || el.naturalWidth;
     const nh = el.videoHeight || el.naturalHeight;
     if (!nw || !nh) return;
@@ -1597,6 +1600,7 @@ function tick() {
   }
   updateMaskPreview();
   drawLutLayers();
+  drawBackdrops();
   drawFxLayers();
   applyAdjustLayers();
   requestAnimationFrame(tick);
@@ -4748,6 +4752,68 @@ function drawLutLayers() {
   else lutB.hide(srcB);
 }
 
+// ----- what fills the space around clips that are another shape (backdrop.js)
+let backA = null; let backB = null;
+let backImg = null; let backImgId = null;
+// The background photo, loaded. wait: a promise for when it's ready.
+function backdropPhoto(wait = false) {
+  const b = SnippyBackdrop.norm(state.bg); const m = b.mode === 'photo' && b.photo ? mediaById(b.photo) : null;
+  if (!m) { backImg = null; backImgId = null; return null; }
+  if (backImgId !== m.id) { backImg = new Image(); backImg.src = m.url; backImgId = m.id; }
+  if (wait) return backImg.decode().then(() => backImg).catch(() => null);
+  return backImg.complete && backImg.naturalWidth ? backImg : null;
+}
+function drawBackdrops() {
+  const b = SnippyBackdrop.norm(state.bg);
+  if (!backA) {
+    if (b.mode === 'none') return;
+    [backA, backB] = ['#layerA', '#layerB'].map((id) => { const c = h('canvas', { class: 'back-view' }); c.hidden = true; $(id).prepend(c); return c; });
+  }
+  const one = (cv, c, plain, lut) => {
+    const el = lut && !lut.canvas.hidden ? lut.canvas : plain;
+    const w = el.videoWidth || el.naturalWidth || el.width; const hh = el.videoHeight || el.naturalHeight || el.height;
+    if (b.mode === 'none' || !c || c.mask || !w || !hh || (el.readyState != null && el.readyState < 2)) { if (b.mode === 'none' || !c || c.mask) cv.hidden = true; return; }
+    const [aw, ah] = ASPECTS[state.aspect]; const k = 480 / Math.min(aw, ah); const W = Math.round(aw * k); const H = Math.round(ah * k);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    SnippyBackdrop.draw(cv.getContext('2d', { alpha: false }), W, H, { el, w, h: hh }, b, { css: cssFilter(c), photo: backdropPhoto() });
+    cv.hidden = false;
+  };
+  const loc = state.clips.length ? locate(state.playhead) : null;
+  one(backA, loc && loc.clip, still.hidden ? video : still, lutA);
+  const x = crossAt(state.playhead);
+  one(backB, x && x.clip, stillB.hidden ? videoB : stillB, lutB);
+}
+// Backgrounds that don't move are drawn once at full size; the moving kinds are made by FFmpeg from each clip.
+function backdropForExport(W, H) {
+  const b = SnippyBackdrop.norm(state.bg);
+  if (b.mode === 'none') return null;
+  if (SnippyBackdrop.moving(b)) return b;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  SnippyBackdrop.draw(cv.getContext('2d', { alpha: false }), W, H, null, b, { photo: backdropPhoto() });
+  return { ...b, image: cv.toDataURL('image/png') };
+}
+function backdropSection() {
+  const b = SnippyBackdrop.norm(state.bg);
+  const set = (v) => { commit(); state.bg = { ...SnippyBackdrop.norm(state.bg), ...v }; markDirty(); renderInspector(); };
+  const slide = (title, key, max) => sliderSection(title, { min: 0, max, step: 0.05, value: b[key], format: (v) => `${Math.round(v * 100)}%`, key: `bg:${key}`, onValue: (v) => { state.bg = { ...SnippyBackdrop.norm(state.bg), [key]: v }; markDirty(); } });
+  const colour = (key, label) => h('label', { class: 'field back-colour' }, label, h('input', { type: 'color', value: b[key], onChange: (e) => set({ [key]: e.target.value }) }));
+  const choose = async () => {
+    const before = new Set(state.media.map((m) => m.path)); const paths = await window.api.pickFiles();
+    if (!paths || !paths.length) return;
+    if (!before.has(paths[0])) await importPaths([paths[0]]);
+    const m = state.media.find((x) => x.path === paths[0]);
+    if (m && isImage(m)) set({ mode: 'photo', photo: m.id }); else toast('Pick a photo for the background');
+  };
+  return h('div', { class: 'back-group' }, section('Background', h('p', { class: 'hint' }, `Fills the space around clips that aren't ${state.aspect}. To zoom a clip in until there's no space, select it and use Fill.`),
+    h('div', { class: 'choices', role: 'group', 'aria-label': 'Background' }, ...SnippyBackdrop.MODES.map(([id, label]) => h('button', { class: 'btn', 'aria-pressed': String(b.mode === id), onClick: () => { set({ mode: id }); if (id === 'photo' && !b.photo) choose(); } }, label))),
+    b.mode === 'color' ? colour('color', 'Colour') : null,
+    b.mode === 'grad' ? h('div', { class: 'back-grads' }, ...SnippyBackdrop.GRADS.map(([x, y]) => h('button', { class: 'back-grad', style: `background:linear-gradient(160deg, ${x}, ${y})`, 'aria-label': `${x} to ${y}`, 'aria-pressed': String(b.color === x && b.color2 === y), onClick: () => set({ color: x, color2: y }) }))) : null,
+    b.mode === 'grad' ? h('div', { class: 'btn-row' }, colour('color', 'Top'), colour('color2', 'Bottom')) : null,
+    b.mode === 'photo' ? h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: choose }, b.photo ? 'Choose another photo' : 'Choose a photo')) : null),
+  b.mode === 'blur' ? slide('Blur', 'blur', 1) : null,
+  SnippyBackdrop.moving(b) ? slide('Darken', 'dark', 0.9) : null);
+}
+
 // ----- adjustment layers: a look, adjustments and a curve over everything underneath
 
 function addAdjustLayer() {
@@ -5333,6 +5399,7 @@ function renderProjectInspector(ins) {
       kv('Overlays', String(state.overlays.length)),
       kv('Stickers', String(state.stickers.length))),
     h('div', { class: 'btn-row' }, h('button', { class: 'btn', title: 'Go back to how this project was at an earlier save', onClick: openVersions }, 'Earlier versions')),
+    backdropSection(),
     state.clips.length ? section('Sound', h('div', { class: 'btn-row' },
       h('button', { class: 'btn', title: 'Evens out the clips, reduces background noise, and turns music down while people talk', onClick: fixSound }, 'Fix the sound'),
       h('button', { class: 'btn', title: 'Measures each clip and sets its volume so they all sound equally loud', onClick: evenOutLoudness }, 'Even out loudness'))) : null,
@@ -5498,8 +5565,8 @@ function openTemplatesModal(mode) {
   vtpl.mode = mode;
   const longOnes = visual.filter((m) => !isImage(m));
   vtpl.picks = mode === 'auto' ? longOnes.slice(0, 3).map((m) => m.id) : visual.slice(0, 12).map((m) => m.id);
-  if (mode === 'auto' && !longOnes.length) { toast('Auto edit needs at least one video'); return; }
-  $('#vtplTitle').textContent = mode === 'auto' ? 'Auto edit' : 'Make from a template';
+  if (mode === 'auto' && !longOnes.length) { toast('Highlights needs at least one video'); return; }
+  $('#vtplTitle').textContent = mode === 'auto' ? 'Highlights' : 'Make from a template';
   $('#vtplMediaLabel').textContent = mode === 'auto' ? 'Videos to find the best moments in' : 'Clips and photos, in order (click to add or remove)';
   $('#vtplGo').textContent = mode === 'auto' ? 'Find the best moments' : 'Make my video';
   const styles = $('#vtplStyles');
@@ -5703,7 +5770,7 @@ async function vtplGo() {
     return;
   }
   // Auto edit: score every half-second, then pick the best moments for the template's shots.
-  const win = jobWindow('Auto edit', () => { autoCancelled = true; });
+  const win = jobWindow('Highlights', () => { autoCancelled = true; });
   autoCancelled = false;
   let index = 0;
   const off = window.api.onHighlightsProgress((p) => win.update(`Watching video ${index + 1} of ${picks.length}.`, (index + p.progress) / picks.length));
@@ -5716,7 +5783,7 @@ async function vtplGo() {
       sources.push({ id: m.id, step: r.step, score: livelyScore(r.loud, r.motion) });
     }
   } catch (err) {
-    toast(`Auto edit couldn't watch the video: ${cleanError(err)}`);
+    toast(`Highlights couldn't watch the video: ${cleanError(err)}`);
     return;
   } finally { off(); win.close(); }
   if (autoCancelled) return;
@@ -6180,7 +6247,7 @@ async function homeAutoCut(paths) {
   await importPaths(paths, { askCrop: true });
   if (!state.media.some((m) => m.kind !== 'audio')) { toast('Those files couldn\'t be used. Pick some videos or photos.'); return; }
   if (homeAcShape === 'auto') setAspect(shapeOfClips());
-  openAutoCut();
+  openAutoCut(true);
 }
 
 $('#homeAcGo').addEventListener('click', () => homeAutoCut());
@@ -6572,10 +6639,11 @@ function buildExportProject(settings, width, height) {
     maxKbps: settings.maxMB ? Math.round(Math.max(400, Math.min(4000, (settings.maxMB * 8 * 1000) / Math.max(1, total) - 96))) : 0,
     audioKbps: settings.maxMB ? 96 : 192,
     cover: settings.format === 'mp4' && state.cover ? state.cover : null,
+    bg: backdropForExport(width, height),
     clips: state.clips.map((c, i) => {
       const m = mediaById(c.mediaId);
       return {
-        path: m.path, isImage: isImage(m), in: c.in, out: c.out, hasAudio: m.hasAudio, speed: spd(c), color: colorSteps(c), curve: c.curve || null, lut: c.lut || null, fx: c.fx || null, fxK: c.fxK ?? null, fxBeats: SnippyFx.isNew(c.fx) ? localBeats(clipStarts()[i], clipLen(c)) : null, denoise: Boolean(c.denoise),
+        tall: (m.width || 16) / (m.height || 9) > width / height, path: m.path, isImage: isImage(m), in: c.in, out: c.out, hasAudio: m.hasAudio, speed: spd(c), color: colorSteps(c), curve: c.curve || null, lut: c.lut || null, fx: c.fx || null, fxK: c.fxK ?? null, fxBeats: SnippyFx.isNew(c.fx) ? localBeats(clipStarts()[i], clipLen(c)) : null, denoise: Boolean(c.denoise),
         touch: touchOf(c) ? { op: touchOf(c).op, bright: touchOf(c).bright, sigma: Number((touchOf(c).k * Math.min(height, (width * (m.height || 9)) / (m.width || 16))).toFixed(2)) } : null,
         mode: !isImage(m) && c.mode ? c.mode : null, ramp: !isImage(m) && rampFor(c) ? c.ramp : null, stab: !isImage(m) && c.stab ? c.stab : null, voice: c.voice && c.voice !== 'none' ? c.voice : null,
         motion: { zoom: c.zoom ?? 1, posX: c.posX || 0, posY: c.posY || 0, rotate: c.rotate || 0, flipH: Boolean(c.flipH), flipV: Boolean(c.flipV), keys: c.keys, anim: SnippyAnims.has(c) ? { animIn: c.animIn, animOut: c.animOut, animLoop: c.animLoop, L: clipLen(c) } : null },
@@ -6664,6 +6732,7 @@ async function startExport() {
   try { localStorage.setItem('snippy.export', JSON.stringify(settings)); } catch { /* not remembered */ }
   const extra = settings.format === 'gif' ? [] : [...document.querySelectorAll('#exExtra input:checked')].map((x) => x.value);
   $('#exportSettings').hidden = true;
+  await backdropPhoto(true);
   const gif = settings.format === 'gif';
   const out = await window.api.pickExportPath(settings.format);
   if (!out) return;
@@ -6756,6 +6825,7 @@ function serialize() {
     adjust: state.adjust,
     markers: state.markers,
     cover: state.cover || undefined,
+    bg: state.bg || undefined,
     tracks: Object.keys(state.tracks || {}).length ? state.tracks : undefined,
   }, null, 2);
 }
@@ -6825,6 +6895,7 @@ function resetProject() {
   state.adjust = [];
   state.markers = [];
   state.cover = null;
+  state.bg = null;
   state.tracks = {};
   selection = []; state.selected = null;
   state.playhead = 0;
@@ -6919,6 +6990,7 @@ async function openProject(file, opts = {}) {
   state.adjust = data.adjust || [];
   state.markers = data.markers || [];
   state.cover = typeof data.cover === 'string' ? data.cover : null;
+  state.bg = data.bg && typeof data.bg === 'object' ? SnippyBackdrop.norm(data.bg) : null;
   state.tracks = data.tracks && typeof data.tracks === 'object' ? data.tracks : {};
   state.overlays = (data.overlays || []).filter((o) => mediaById(o.mediaId));
   for (const o of state.overlays) {
@@ -8865,12 +8937,14 @@ function acRefresh() {
     : 'Snippy cuts out the pauses, adds captions and makes versions with different caption looks and zooms. Photos and clips without sound are left out.';
 }
 
-async function openAutoCut() {
+// The Auto edit window. Straight away it uses everything in the project; More options picks clips, music,
+// a length, a description, or a tidied-up talking video.
+async function openAutoCut(more = false) {
   closeSmart();
   const visual = state.media.filter((m) => m.kind !== 'audio');
   if (!visual.length) {
-    toast('Import some clips or photos first, then AutoCut them');
-    importPaths(await window.api.pickFiles()).then(() => { if (state.media.some((m) => m.kind !== 'audio')) openAutoCut(); });
+    toast('Import some clips or photos first, then press Auto edit');
+    importPaths(await window.api.pickFiles()).then(() => { if (state.media.some((m) => m.kind !== 'audio')) openAutoCut(more); });
     return;
   }
   // Start with the clips on the timeline (or everything, if the timeline is empty).
@@ -8879,7 +8953,14 @@ async function openAutoCut() {
   try { ac.kind = localStorage.getItem('snippy.acKind') === 'talking' ? 'talking' : 'montage'; } catch { ac.kind = 'montage'; }
   await acMusicOptions();
   acRefresh();
+  $('#acMore').open = more === true;
+  acQuickNote();
   $('#acModal').hidden = false;
+}
+function acQuickNote() {
+  const n = state.media.filter((m) => m.kind !== 'audio').length; const locked = state.clips.filter((c) => c.lock).length;
+  $('#acQuick').textContent = $('#acMore').open ? 'Uses the choices below.' : locked ? `Keeps your ${locked} locked shot${locked === 1 ? '' : 's'} and cuts the rest again.`
+    : `Uses ${n === 1 ? 'your clip' : `all ${n} of your clips and photos`}${state.media.some((m) => m.kind === 'audio' && m.duration > 8) ? ', cut to the music in your project' : ''}. You get a few versions to pick from.`;
 }
 
 // The track to use: 'auto' picks music already in the project, then the first library track.
@@ -9307,7 +9388,7 @@ async function acGo(reshuffle = false, preset = null) {
   acInternal = true;
   if (!reshuffle) ac.before = (preset && preset.before) || snapshot();
   const undoLen = undoStack.length;
-  const win = jobWindow('AutoCut', () => { ac.cancel = true; window.api.cancelCaptions(); if (window.api.cancelMatch) window.api.cancelMatch(); });
+  const win = jobWindow('Auto edit', () => { ac.cancel = true; window.api.cancelCaptions(); if (window.api.cancelMatch) window.api.cancelMatch(); });
   try {
     if (!reshuffle) {
       if (!preset) try { localStorage.setItem('snippy.acPrompt', $('#acPrompt').value); } catch { /* not kept */ }
@@ -9349,7 +9430,7 @@ async function acGo(reshuffle = false, preset = null) {
         ac.kind = 'montage';
         try { localStorage.setItem('snippy.acKind', 'montage'); } catch { /* not kept */ }
         acRefresh();
-        $('#acModal').hidden = false;
+        $('#acMore').open = true; $('#acModal').hidden = false;
       });
     } else if (!msg.includes('cancelled')) toast(msg);
   } finally {
@@ -9443,10 +9524,10 @@ function acShow(i) {
 
 function acClose() { $('#acBar').hidden = true; ac.variants = []; }
 
-$('#acBtn').addEventListener('click', openAutoCut);
-$('#autoEditBtn').addEventListener('click', autoEdit);
+$('#autoEditBtn').addEventListener('click', () => { if (!ac.busy) { pause(); openAutoCut(false); } });
+$('#acMore').addEventListener('toggle', acQuickNote);
 $('#acCancel').addEventListener('click', () => { $('#acModal').hidden = true; });
-$('#acGo').addEventListener('click', () => acGo(false));
+$('#acGo').addEventListener('click', () => { if ($('#acMore').open) acGo(false); else { $('#acModal').hidden = true; autoEdit(); } });
 $('#acShuffle').addEventListener('click', () => { pause(); acGo(true); });
 $('#acKeep').addEventListener('click', () => { pause(); const n = ac.variants[ac.active]; acClose(); toast(`Kept the ${n ? n.name : ''} version. Change anything you like; Ctrl+Z puts back what you had before.`); });
 $('#acUndo').addEventListener('click', () => {
@@ -9456,7 +9537,7 @@ $('#acUndo').addEventListener('click', () => {
     restore(ac.before);
   }
   acClose();
-  toast('Put back what you had before AutoCut');
+  toast('Put back what you had before Auto edit');
 });
 // Editing anything yourself settles on the version you're looking at.
 const _pushHistoryForAc = pushHistory;

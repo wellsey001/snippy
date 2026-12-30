@@ -35,7 +35,7 @@ for (const d of fs.readdirSync(res)) {
   if (fs.existsSync(f)) fs.rmSync(f);
 }
 fs.mkdirSync(path.join(res, 'drawable'), { recursive: true });
-fs.writeFileSync(path.join(res, 'drawable', 'splash.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n  <item android:drawable="@color/snippy_bg"/>\n  <item android:width="132dp" android:height="132dp" android:gravity="center">\n    <bitmap android:src="@mipmap/ic_launcher" android:gravity="fill"/>\n  </item>\n</layer-list>\n');
+fs.writeFileSync(path.join(res, 'drawable', 'splash.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n  <item android:drawable="@color/snippy_bg"/>\n  <item android:width="288dp" android:height="288dp" android:gravity="center">\n    <bitmap android:src="@drawable/splash_logo" android:gravity="fill"/>\n  </item>\n</layer-list>\n');
 const stylesFile = path.join(res, 'values', 'styles.xml');
 if (fs.existsSync(stylesFile)) {
   let st = fs.readFileSync(stylesFile, 'utf8');
@@ -48,7 +48,7 @@ if (fs.existsSync(stylesFile)) {
     });
   };
   add('AppTheme.NoActionBar', [['android:statusBarColor', '@color/snippy_bg'], ['android:navigationBarColor', '@color/snippy_bg'], ['android:windowBackground', '@color/snippy_bg']]);
-  add('AppTheme.NoActionBarLaunch', [['windowSplashScreenBackground', '@color/snippy_bg'], ['windowSplashScreenAnimatedIcon', '@mipmap/ic_launcher_foreground']]);
+  add('AppTheme.NoActionBarLaunch', [['windowSplashScreenBackground', '@color/snippy_bg'], ['windowSplashScreenAnimatedIcon', '@drawable/splash_logo'], ['postSplashScreenTheme', '@style/AppTheme.NoActionBar']]);
   fs.writeFileSync(stylesFile, st);
 }
 

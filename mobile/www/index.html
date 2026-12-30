@@ -9,7 +9,7 @@
 </head>
 <body>
   <!-- Opening animation (the same as the desktop app's) -->
-  <script>try { if (localStorage.getItem('snippy.opening') === 'false') document.documentElement.classList.add('no-splash'); } catch (e) { /* plays */ }</script>
+  <script>try { if (localStorage.getItem('snippy.opening') === 'false') document.documentElement.classList.add('no-splash'); document.documentElement.style.setProperty('--splash-shift', (parseFloat(localStorage.getItem('snippy.splashShift')) || 0) + 'px'); } catch (e) { /* plays */ }</script>
   <div id="splash" class="splash">
     <div class="splash-glow"></div>
     <div class="splash-logo"><svg viewBox="0 0 1024 1024" aria-hidden="true">
@@ -103,7 +103,7 @@
       </div>
       <button id="homeAutoCut" class="autocut-card">
         <span class="ac-icon"><i data-icon="wand"></i></span>
-        <span><b>AutoCut</b><small>Pick some clips and a song. Snippy cuts them to the beat for you.</small></span>
+        <span><b>Auto edit</b><small>Pick some clips and a song. Snippy cuts them to the beat for you.</small></span>
       </button>
       <button id="homeBoard" class="autocut-card plain">
         <span class="ac-icon"><i data-icon="film"></i></span>
@@ -216,6 +216,7 @@
   <script src="shared/prompt.js"></script>
   <script src="shared/arrange.js"></script>
   <script src="shared/safe-zones.js"></script>
+  <script src="shared/backdrop.js"></script>
   <script src="shared/templates.js"></script>
   <script src="shared/media-date.js"></script>
   <script src="shared/bridge.js"></script>

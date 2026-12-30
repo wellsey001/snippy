@@ -168,6 +168,8 @@ const Exporter = {
       } else toast('This phone can’t encode sound here, so the video will be silent.', 5000);
       // Pictures.
       const N = Math.max(1, Math.round(total * fps));
+      const back = p.bg && p.bg.photo && Media.get(p.bg.photo);
+      if (back) await R.image(back).decode().catch(() => new Promise((r) => { setTimeout(r, 800); }));
       const people = p.clips.some((c) => wantsPerson(p, c)) || (p.overlays || []).some((o) => o.cut);
       if (people) {
         Busy.update(0, 'Getting the person finder ready\u2026');

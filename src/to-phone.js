@@ -5,7 +5,7 @@ async function saveForPhone() {
   if (!state.clips.length) { toast('Add some clips first'); return; }
   pause();
   const project = JSON.parse(serialize());
-  const used = new Set([...state.clips, ...state.audio, ...state.overlays].map((x) => x.mediaId));
+  const used = new Set([...state.clips, ...state.audio, ...state.overlays].map((x) => x.mediaId).concat(state.bg && state.bg.photo ? [state.bg.photo] : []));
   project.media = project.media.filter((m) => used.has(m.id));
   const files = project.media.map((m) => ({ id: m.id, path: m.path, kind: (mediaById(m.id) || {}).kind }));
   const name = projectPath ? projectName() : 'My video';

@@ -28,6 +28,9 @@ const dens = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
     await shot(full, Math.round(48 * k), path.join(dir, 'ic_launcher.png'));
     await shot(bg.replace('</svg>', `${art.replace(/<g class/g, '<g transform="translate(0 0)" class')}</svg>`), Math.round(48 * k), path.join(dir, 'ic_launcher_round.png'), true);
   }
+  // Android's opening picture: the whole logo, 132dp across in the 288dp space Android gives it.
+  fs.mkdirSync(path.join(outDir, 'drawable-xxxhdpi'), { recursive: true });
+  await shot(full.replace('viewBox="0 0 1024 1024"', 'viewBox="-605.1 -605.1 2234.2 2234.2"'), 1152, path.join(outDir, 'drawable-xxxhdpi', 'splash_logo.png'));
   await shot(full, 512, path.join(outDir, 'icon-512.png'));
   await b.close();
 })();

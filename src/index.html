@@ -309,9 +309,8 @@
   </div>
 
   <div id="smartMenu" class="picker smart-menu" role="menu" hidden>
-    <button id="acBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.5 20 17M8.6 16.5 20 7"/><path d="M17 3l.8 1.7L19.5 5.5l-1.7.8L17 8l-.8-1.7-1.7-.8 1.7-.8z"/></svg><span><b>AutoCut</b><small>Pick clips and get a few finished edits to choose from</small></span></button>
     <button id="vtplBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9M13 13h5M13 17h3"/></svg><span><b>Make from a template</b><small>Drop in clips and music, get a finished edit cut to the beat</small></span></button>
-    <button id="autoBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v4M3 5h4M6 17v4M4 19h4M13 3l2.5 6L21 11.5 15.5 14 13 20l-2.5-6L5 11.5 10.5 9z"/></svg><span><b>Auto edit</b><small>Find the best moments in long videos and make a highlight reel</small></span></button>
+    <button id="autoBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v4M3 5h4M6 17v4M4 19h4M13 3l2.5 6L21 11.5 15.5 14 13 20l-2.5-6L5 11.5 10.5 9z"/></svg><span><b>Highlights</b><small>Find the best moments in long videos and make a highlight reel</small></span></button>
     <button id="brandBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A5.7 5.7 0 0 0 22 9.8C22 5.5 17.5 2 12 2z"/></svg><span><b>Brand kit</b><small>Your colours, font, caption look, logo, intro and outro, for every video</small></span></button>
     <button id="zoomInsBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6"/></svg><span><b>Auto zoom-ins</b><small>Zoom in on the stressed words in talking clips, and back out after</small></span></button>
     <button id="shortsBtn" class="menu-row" role="menuitem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="11" height="12" rx="2"/><rect x="15.5" y="3" width="6" height="11" rx="1.5"/><path d="M13.5 12h2M15.5 17.5l3 3 3-3"/></svg><span><b>Find Shorts</b><small>Turn a long video into short clips with captions, ready for TikTok and Reels</small></span></button>
@@ -571,8 +570,10 @@
 
   <div id="acModal" class="modal" hidden>
     <div class="modal-card vtpl-card" role="dialog" aria-modal="true" aria-labelledby="acTitle">
-      <h2 id="acTitle">AutoCut</h2>
-      <p class="hint">Pick your clips and Snippy edits them for you: it finds the best moments (skipping dark or blurry bits), cuts to the music or tidies up what's said, and makes a few versions to choose from.</p>
+      <h2 id="acTitle">Auto edit</h2>
+      <p class="hint">Finds the best moments (skipping dark or blurry bits) and cuts them together.</p>
+      <p id="acQuick"></p>
+      <details id="acMore" class="ac-more"><summary>More options</summary>
       <div class="modal-form">
         <div class="field">What kind of video? <div id="acKind" class="seg" role="group" aria-label="Kind of video"></div></div>
         <div class="field"><span>Clips and photos, in order (click to add or remove)</span> <div id="acMedia" class="vtpl-media"></div></div>
@@ -593,6 +594,7 @@
         </div>
         <p id="acNote" class="hint"></p>
       </div>
+      </details>
       <div class="modal-actions">
         <button id="acCancel" class="btn">Cancel</button>
         <button id="acGo" class="btn primary">Make my video</button>
@@ -600,8 +602,8 @@
     </div>
   </div>
 
-  <div id="acBar" class="ac-bar" role="toolbar" aria-label="AutoCut versions" hidden>
-    <span class="ac-label">AutoCut</span>
+  <div id="acBar" class="ac-bar" role="toolbar" aria-label="Auto edit versions" hidden>
+    <span class="ac-label">Auto edit</span>
     <div id="acVariants" class="ac-variants"></div>
     <button id="acShuffle" class="btn" title="New picks of the best moments">↻ Shuffle</button>
     <button id="acUndo" class="btn" title="Put back what you had before">Undo</button>
@@ -636,13 +638,13 @@
         <button id="homeOpen" class="btn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open project…</button>
         <button id="homeBack" class="btn" hidden>Back to my edit</button>
       </div>
-      <div id="homeAc" class="home-ac" role="group" aria-label="AutoCut">
+      <div id="homeAc" class="home-ac" role="group" aria-label="Auto edit">
         <button id="homeAcGo" class="home-ac-main">
           <span class="home-ac-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.5 20 17M8.6 16.5 20 7"/><path d="M17 2.5l.8 1.7 1.7.8-1.7.8L17 7.5l-.8-1.7-1.7-.8 1.7-.8z"/></svg></span>
-          <span class="home-ac-text"><b>AutoCut</b><small>Pick your clips and get a finished edit, cut to the beat. Or drop clips here.</small></span>
+          <span class="home-ac-text"><b>Auto edit</b><small>Pick your clips and get a finished edit, cut to the beat. Or drop clips here.</small></span>
           <span class="home-ac-cta">Choose clips…</span>
         </button>
-        <div class="home-ac-shape" role="group" aria-label="Shape for AutoCut">
+        <div class="home-ac-shape" role="group" aria-label="Shape for Auto edit">
           <span>Shape</span>
           <button class="ac-shape" data-aspect="auto" aria-pressed="true" title="Portrait, landscape or square, to suit your clips">Match my clips</button>
           <button class="ac-shape" data-aspect="9:16" aria-pressed="false">9:16</button>
@@ -770,6 +772,7 @@
   <script src="transitions.js"></script>
   <script src="arrange.js"></script>
   <script src="safe-zones.js"></script>
+  <script src="backdrop.js"></script>
   <script src="templates.js"></script>
   <script src="order.js"></script>
   <script src="to-phone.js"></script>

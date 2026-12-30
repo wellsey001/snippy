@@ -133,7 +133,7 @@ const Timeline = {
     // Texts, sounds, effects
     const overs = p.overlays || [];
     const rows = [
-      ...(overs.length ? [['over', 'row-over', overs, (x) => (x.emoji ? x.emoji : `▣ ${(Media.get(x.mediaId) || {}).name || 'Picture'}`), overLen, '', null]] : []),
+      ...(overs.length ? [['over', 'row-over', overs, (x) => (x.hide ? (x.hide.type === 'pixel' ? 'Pixelate' : 'Blur') : x.emoji ? x.emoji : `▣ ${(Media.get(x.mediaId) || {}).name || 'Picture'}`), overLen, '', null]] : []),
       ['text', 'row-text', p.texts, (x) => x.text.replace(/\n/g, ' ') || 'Text', (x) => x.dur, '+ Add text', () => Sheets.addText()],
       ['audio', 'row-audio', p.audio, (x) => `${x.voice ? '🎙' : '♪'} ${(Media.get(x.mediaId) || {}).name || 'Sound'}`, (x) => x.out - x.in, '+ Add music', () => Sheets.music()],
       ['fx', 'row-fx', p.effects, (x) => `✦ ${(SnippyFx.byId[x.effect] || {}).name || 'Effect'}`, (x) => x.dur, '+ Add an effect', () => Sheets.effects(null)],

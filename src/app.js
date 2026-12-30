@@ -4764,7 +4764,7 @@ function backdropPhoto(wait = false) {
   return backImg.complete && backImg.naturalWidth ? backImg : null;
 }
 function drawBackdrops() {
-  const b = SnippyBackdrop.norm(state.bg);
+  const b = SnippyBackdrop.guard(state.bg, state.stickers.some((x) => x.effect));
   if (!backA) {
     if (b.mode === 'none') return;
     [backA, backB] = ['#layerA', '#layerB'].map((id) => { const c = h('canvas', { class: 'back-view' }); c.hidden = true; $(id).prepend(c); return c; });
@@ -4785,7 +4785,7 @@ function drawBackdrops() {
 }
 // Backgrounds that don't move are drawn once at full size; the moving kinds are made by FFmpeg from each clip.
 function backdropForExport(W, H) {
-  const b = SnippyBackdrop.norm(state.bg);
+  const b = SnippyBackdrop.guard(state.bg, state.stickers.some((x) => x.effect));
   if (b.mode === 'none') return null;
   if (SnippyBackdrop.moving(b)) return b;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;

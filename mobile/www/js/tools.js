@@ -500,7 +500,7 @@ Sheets.backdrop = function backdrop() {
       }
       if (bd.mode === 'photo') more.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: choose }, bd.photo && Media.get(bd.photo) ? 'Choose another photo' : 'Choose a photo')));
     };
-    b.append(h('p', { class: 'hint' }, `Fills the space around videos and photos that aren\u2019t ${p.aspect}.`),
+    b.append(h('p', { class: 'hint' }, `Fills the space around videos and photos that aren\u2019t ${p.aspect}.${(p.overlays || []).some((o) => o.hide) ? ' As you\u2019ve hidden something with a blur box, blurred and mirrored backgrounds are kept strongly blurred, so it can\u2019t be seen there.' : ''}`),
       chips(SnippyBackdrop.MODES, SnippyBackdrop.norm(p.bg).mode, (v) => { set({ mode: v }, true); if (v === 'photo' && !SnippyBackdrop.norm(p.bg).photo) choose(); }), more,
       field('Or have no space at all', chips([['whole', 'Show the whole picture'], ['fill', 'Zoom in to fill']], p.clips.some((c) => c.filled) ? 'fill' : 'whole', (v) => { once(); fillFrame(v === 'fill'); changed(); })));
     draw();

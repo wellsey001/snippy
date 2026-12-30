@@ -1385,3 +1385,6 @@ body.resizing-cols, body.resizing-cols * { cursor: col-resize !important; user-s
 .back-grad { width: 40px; height: 40px; border-radius: 8px; border: 2px solid var(--line); cursor: pointer; } .back-grad[aria-pressed="true"] { border-color: #fff; }
 .ac-more { border-top: 1px solid var(--line); margin-top: 12px; }
 .ac-more > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+
+.beta-note { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 2px 0 12px; border-radius: 12px; background: rgba(250, 204, 21, .12); border: 1px solid rgba(250, 204, 21, .45); font-size: 13px; line-height: 1.35; }
+.beta-note b { flex: none; font-size: 11px; letter-spacing: .08em; color: #1c1430; background: #facc15; border-radius: 6px; padding: 3px 7px; }

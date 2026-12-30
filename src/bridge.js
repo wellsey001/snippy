@@ -69,9 +69,15 @@
     });
     const overlays = []; const stickers = [];
     for (const o of p.overlays || []) {
+      if (o.hide) {
+        const e = o.hide; const tall = ar / (e.ar || 1.4); // the desktop measures the box's height
+        stickers.push(drop({ id: o.id, effect: clone(e), start: o.start, dur: o.out - o.in, x: o.x, y: o.y, size: o.w * tall, rotate: o.rot || 0, anim: 'none',
+          keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, size: k.w == null ? undefined : k.w * tall, rotate: k.rot, lin: true })) : undefined }));
+        continue;
+      }
       if (o.emoji) {
         stickers.push(drop({ id: o.id, emoji: o.emoji, start: o.start, dur: o.out - o.in, x: o.x, y: o.y, size: o.w * 0.8 * ar, rotate: o.rot || 0, anim: o.animIn ? 'pop' : 'none',
-          keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, size: k.w == null ? undefined : k.w * 0.8 * ar, rotate: k.rot })) : undefined }));
+          keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, size: k.w == null ? undefined : k.w * 0.8 * ar, rotate: k.rot, lin: k.lin })) : undefined }));
         continue;
       }
       if (o.rot || (o.keys || []).some((k) => k.rot)) notes.add('overlays that were turned are straight');
@@ -79,7 +85,7 @@
       if (o.animIn || o.animOut) notes.add('overlays come and go without their animation');
       overlays.push(drop({ id: o.id, mediaId: o.mediaId, start: o.start, in: o.in, out: o.out, x: o.x, y: o.y, w: o.w, opacity: o.opacity ?? 1, volume: o.volume ?? 1,
         ...(o.round === 'circle' ? { shape: 'circle', cell: 1 } : o.round ? { shape: 'rounded' } : {}),
-        keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, w: k.w, opacity: k.opacity })) : undefined }));
+        keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, w: k.w, opacity: k.opacity, lin: k.lin })) : undefined }));
     }
     // Overlapping overlays go on tracks of their own.
     const ends = [];
@@ -130,11 +136,17 @@
     for (const o of d.overlays || []) {
       over.push(drop({ id: o.id, mediaId: o.mediaId, start: o.start, in: o.in, out: o.out, x: o.x, y: o.y, w: o.w, rot: 0, opacity: o.opacity ?? 1, volume: o.volume ?? 1,
         round: o.shape === 'circle' ? 'circle' : o.shape && o.shape !== 'none' ? 'soft' : undefined,
-        keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, w: k.w, opacity: k.opacity })) : undefined }));
+        keys: o.keys && o.keys.length ? o.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, w: k.w, opacity: k.opacity, lin: k.lin })) : undefined }));
       if (o.chroma || o.key || o.cutout) notes.add('green-screen overlays show their background');
     }
     for (const s of d.stickers || []) {
-      if (!s.emoji) { notes.add('animated stickers, GIFs and blur boxes are left out'); continue; }
+      if (s.effect) {
+        const tall = ar / (s.effect.ar || 1.4);
+        over.push(drop({ id: s.id, hide: clone(s.effect), start: s.start, in: 0, out: s.dur, x: s.x, y: s.y, w: s.size / tall, rot: s.rotate || 0, opacity: 1, volume: 1,
+          keys: s.keys && s.keys.length ? s.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, w: k.size == null ? undefined : k.size / tall, rot: k.rotate, lin: k.lin })) : undefined }));
+        continue;
+      }
+      if (!s.emoji) { notes.add('animated stickers and GIFs are left out'); continue; }
       over.push(drop({ id: s.id, emoji: s.emoji, start: s.start, in: 0, out: s.dur, x: s.x, y: s.y, w: s.size / 0.8 / ar, rot: s.rotate || 0, opacity: 1,
         animIn: has(s.anim) ? { id: 'pop', d: 0.35 } : undefined,
         keys: s.keys && s.keys.length ? s.keys.map((k) => drop({ t: k.t, x: k.x, y: k.y, w: k.size == null ? undefined : k.size / 0.8 / ar, rot: k.rotate })) : undefined }));

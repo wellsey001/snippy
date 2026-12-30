@@ -8,7 +8,7 @@
 //   texts:   [{ id, text, start, dur, size, position, offsetY, color, font, anim, out, loop, wordFx, hlColor, highlight, box, caps, words, kind }],
 //   audio:   [{ id, mediaId, start, in, out, volume, fadeIn, fadeOut }],
 //   effects: [{ id, effect, start, dur, k }],
-//   overlays: [{ id, mediaId | emoji, start, in, out, x, y (centre, shares of the frame), w (share of its width), rot, opacity, volume }],
+//   overlays: [{ id, mediaId | emoji | hide (a blur box: { type, shape, amount, feather, ar }), start, in, out, x, y (centre, shares of the frame), w (share of its width), rot, opacity, volume }],
 //   duck, duckTo (music dips under talking)
 // }
 // clips and overlays may have keys: [{ t (from its start), and its place at that moment }], and lock.
@@ -79,7 +79,8 @@ function placeAt(it, kind, u) {
   let i = 0;
   while (i < K.length - 1 && u >= K[i + 1].t) i++;
   const a = K[i]; const b = K[i + 1];
-  const q = b && u > a.t ? kfEase((u - a.t) / Math.max(0.001, b.t - a.t)) : 0;
+  const q0 = b && u > a.t ? Math.min(1, (u - a.t) / Math.max(0.001, b.t - a.t)) : 0;
+  const q = a.lin || it.hide ? q0 : kfEase(q0); // paths that follow something move steadily between their points
   for (const k in defs) { const va = a[k] ?? out[k]; out[k] = q ? va + ((b[k] ?? out[k]) - va) * q : va; }
   return out;
 }

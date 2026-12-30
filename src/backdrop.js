@@ -15,6 +15,13 @@
     return { mode: MODES.some((m) => m[0] === b.mode) ? b.mode : 'none', blur: num(b.blur, 0.5), dark: num(b.dark, 0.35), color: hex(b.color, '#7c3aed'), color2: hex(b.color2, '#ec4899'), photo: b.photo || null };
   }
 
+  // With something hidden in the project (a blur box), the background mustn't show it again: always well blurred.
+  function guard(bg, hiding) {
+    const b = norm(bg);
+    if (hiding && (b.mode === 'mirror' || b.mode === 'blur')) { b.mode = 'blur'; b.blur = Math.max(0.5, b.blur); }
+    return b;
+  }
+
   const moving = (b) => b.mode === 'blur' || b.mode === 'soft' || b.mode === 'mirror';
   // How soft: a share of the frame's shorter side. And how far it's enlarged, so its edges stay filled.
   const sigma = (b) => (b.mode === 'soft' ? 0.17 : 0.008 + 0.06 * b.blur);
@@ -77,7 +84,7 @@
     return `scale=${even(w * z)}:${even(h * z)}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${w}:${h},${dark},gblur=sigma=${(s * side).toFixed(2)}:steps=3,scale=${W}:${H}:flags=bicubic,setsar=1`;
   }
 
-  const api = { MODES, GRADS, COLORS, norm, moving, draw, ff };
+  const api = { MODES, GRADS, COLORS, norm, guard, moving, draw, ff };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.SnippyBackdrop = api;
 }());

@@ -181,7 +181,7 @@ class Renderer {
     if (an) { pl.w *= an.z; pl.h *= an.z; pl.cx += an.x * W; pl.cy += an.y * H; pl.rot += (an.r * Math.PI) / 180; }
     const fills = pl.w >= W - 1 && pl.h >= H - 1 && !at.rot && !at.x && !at.y;
     if (!fills) {
-      const bd = SnippyBackdrop.norm(p.bg);
+      const bd = SnippyBackdrop.guard(p.bg, (p.overlays || []).some((o) => o.hide));
       const pm = bd.mode === 'photo' && Media.get(bd.photo); const ph = pm && this.image(pm);
       SnippyBackdrop.draw(t, W, H, src, bd, { css: colour, photo: ph && ph.complete && ph.naturalWidth ? ph : null, dx: tr.dx || 0, dy: tr.dy || 0 });
     }
@@ -220,6 +220,7 @@ class Renderer {
 
   // Pictures, videos and emoji on top of the video. True if it could be drawn.
   drawOver(g, o, u) {
+    if (o.hide) { this.drawHide(g, o, u); return true; }
     const { W, H } = this;
     const at = placeAt(o, 'over', u);
     const an = SnippyAnims.has(o) ? SnippyAnims.at(o, u, overLen(o)) : { z: 1, x: 0, y: 0, r: 0, a: 1 };

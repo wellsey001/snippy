@@ -329,6 +329,7 @@ const Toolbar = {
         tool('sort', 'Sort', () => Order.sheet()),
         tool('text', 'Text', () => Sheets.addText()),
         tool('layers', 'Overlay', () => Sheets.overlays()),
+        tool('hide', 'Blur box', () => Sheets.hideAdd()),
         tool('mic', 'Voiceover', () => Voice.start()),
         tool('captions', 'Captions', () => (App.p.texts.some((x) => x.kind === 'caption') ? Sheets.captionList() : Sheets.captions())),
         tool('fixsound', 'Fix sound', () => SoundFix.sheet()),
@@ -388,7 +389,8 @@ const Toolbar = {
     } else if (s.kind === 'over') {
       const m = it.mediaId && Media.get(it.mediaId);
       bar.append(
-        tool('edit', 'Look', () => Sheets.overLook(it)),
+        it.hide ? tool('edit', 'Look', () => Sheets.hideLook(it)) : tool('edit', 'Look', () => Sheets.overLook(it)),
+        tool('follow', 'Follow', () => Follow.sheet(it), it.keys && it.keys.some((k) => k.lin) ? 'hot' : ''),
         tool('key', 'Keyframe', () => Keys.toggle('over', it), it.keys ? 'hot' : ''),
         m && m.kind === 'video' ? tool('volume', 'Volume', () => Sheets.volume(it)) : null,
         tool('split', 'Split', () => Edit.split()),

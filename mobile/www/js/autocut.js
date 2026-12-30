@@ -133,6 +133,7 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     more.append(askField);
     if (preset && preset.prompt) more.open = true;
     b.append(
+      h('div', { class: 'beta-note', role: 'note' }, h('b', null, 'BETA'), h('span', null, 'Auto edit is still being worked on, so some results may need a tidy up. Undo always takes you back.')),
       preset ? h('p', { class: 'hint', style: { marginTop: '0' } }, `${cap(preset.media.length)} added. Add a song if you like, then tap \u2713 or Make my video.`)
         : p ? h('p', { class: 'hint', style: { marginTop: '0' } }, `Finds the best moments in your ${cap(st.picks.length)} and cuts them together.`) : null,
       locked ? sw(`Keep my ${locked === 1 ? 'locked clip' : `${locked} locked clips`}`, 'Keeps the cuts and changes what the other clips show', 'keepLocked') : null,

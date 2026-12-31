@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   onComponentsProgress: (cb) => { const f = (_e, p) => cb(p); ipcRenderer.on('components:progress', f); return () => ipcRenderer.removeListener('components:progress', f); },
   getTranscript: (filePath, key) => ipcRenderer.invoke('transcript:get', filePath, key),
   putTranscript: (filePath, key, data) => ipcRenderer.invoke('transcript:put', filePath, key, data),
+  makeStill: (name, dataUrl) => ipcRenderer.invoke('still:make', name, dataUrl),
   saveImage: (dataUrl, name) => ipcRenderer.invoke('image:save', dataUrl, name),
   getBrand: () => ipcRenderer.invoke('brand:get'),
   setBrand: (kit) => ipcRenderer.invoke('brand:set', kit),

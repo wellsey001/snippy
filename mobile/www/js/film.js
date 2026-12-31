@@ -311,14 +311,14 @@ async function newBoard() {
 // ---------- templates: the same ready-made styles as the desktop app
 Sheets.templates = function templates() {
   const p = App.p;
-  const visual = [...new Set([...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId)), ...(p.autoPicks || [])])].map(Media.get).filter((m) => m && m.kind !== 'audio');
+  const visual = [...new Set([...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId)), ...(p.autoPicks || [])])].map(Media.get).filter((m) => m && m.kind !== 'audio' && !m.plain);
   if (!visual.length) { toast('Add your videos and photos first'); return; }
   const song = p.audio.map((a) => !a.voice && Media.get(a.mediaId)).find(Boolean) || null;
   const st = { id: 'quick', title: '', len: song ? 30 : 0 };
   openSheet('Templates', (b) => {
     const grid = h('div', { class: 'tpl-grid' });
     for (const t of VIDEO_TEMPLATES) {
-      grid.append(h('button', { class: 'tpl', 'aria-pressed': String(t.id === st.id), onClick: (e) => { st.id = t.id; for (const x of grid.children) x.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); } },
+      grid.append(h('button', { class: 'tpl', 'aria-pressed': String(t.id === st.id), onClick: (e) => { if (t.recap) { Sheets.recap(); return; } st.id = t.id; for (const x of grid.children) x.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); } },
         h('span', { style: { background: t.swatch } }), h('b', null, t.name), h('small', null, t.desc)));
     }
     const title = h('input', { class: 'input', type: 'text', maxlength: '60', placeholder: 'Optional', 'aria-label': 'Title' });

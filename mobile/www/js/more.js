@@ -280,7 +280,7 @@ const Order = {
     if (!p.clips.some((c) => !fixed(c))) { toast('Every clip is locked. Unlock the ones you want changed.'); return false; }
     App.player.pause();
     const ids = [...new Set([...(p.autoPicks || []), ...p.clips.filter((c) => !c.revOf).map((c) => c.mediaId)])];
-    const ms = ids.map(Media.get).filter((m) => m && m.kind !== 'audio');
+    const ms = ids.map(Media.get).filter((m) => m && m.kind !== 'audio' && !m.plain);
     Previews.hold(true);
     Busy.show('New moments', 'Watching your clips\u2026');
     try {

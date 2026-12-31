@@ -76,7 +76,7 @@ async function newMomentsForShots() {
   const special = (c) => Boolean(c.compound || c.mode || c.ramp);
   if (!state.clips.some((c) => !c.lock && !special(c))) { toast(state.clips.length ? 'Every shot is locked. Unlock the ones you want changed.' : 'Add your videos and photos first'); return false; }
   pause();
-  const visual = state.media.filter((m) => m.kind !== 'audio');
+  const visual = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m));
   ac.busy = true;
   ac.cancel = false;
   const win = jobWindow('New moments', () => { ac.cancel = true; });

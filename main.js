@@ -746,6 +746,10 @@ ipcMain.handle('export:start', async (event, project, outPath) => {
     return `,split[cma${i}][cmb${i}];[cmb${i}]${outside}[cmo${i}];[${idx}:v]fps=${fps},format=gray,scale=${W}:${H}[cmm${i}];` +
       `[cma${i}]format=rgba[cmr${i}];[cmr${i}][cmm${i}]alphamerge[cmk${i}];[cmo${i}][cmk${i}]overlay=0:0:eof_action=pass,format=yuv420p`;
   };
+  // Every clip gets a whole number of frames, counted from where it starts and ends in the finished video.
+  // Rounding each clip by itself adds up over a fast edit, and the cuts slide off the beat.
+  const spots = []; { let end = 0; for (const [i, c] of clips.entries()) { const s = i ? end - (c.crossIn || 0) : 0; end = s + (c.out - c.in) / (c.speed || 1); spots.push({ a: Math.round(s * fps), b: Math.max(Math.round(s * fps) + 1, Math.round(end * fps)) }); } }
+  const exact = (i) => `,tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame=${spots[i].b - spots[i].a}`;
   clips.forEach((c, i) => {
     // A photo becomes a video by repeating it for as long as the clip needs.
     if (c.isImage) args.push('-loop', '1', '-framerate', String(fps), '-t', (c.out + 1).toFixed(3), '-i', c.path);
@@ -775,12 +779,12 @@ ipcMain.handle('export:start', async (event, project, outPath) => {
       const fit = `[${i}:v:0]trim=start=${a}:end=${b},${timing},scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,${touchFilter(c.touch, i)}${look}setsar=1,fps=${fps},settb=AVTB`;
       if (moves) graph.push(`${fit},split[bdp${i}][bdq${i}]`, `[bdq${i}]${backdrop.ff(project.bg, W, H, { tall: c.tall, tag: `bd${i}_` })},format=yuv420p[bdr${i}]`);
       else graph.push(`${fit}[bdp${i}]`, `movie=backdrop.png,loop=loop=-1:size=1:start=0,scale=${W}:${H},setsar=1,fps=${fps},settb=AVTB,setpts=N/(${fps}*TB),trim=duration=${(len + 1).toFixed(3)},format=yuv420p[bdr${i}]`);
-      graph.push(`[bdp${i}]format=rgba,${cropFilter(c.crop, true)}pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1${transformFilter(c.motion, W, H, `tf${i}`, `bdr${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}[v${i}]`);
+      graph.push(`[bdp${i}]format=rgba,${cropFilter(c.crop, true)}pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1${transformFilter(c.motion, W, H, `tf${i}`, `bdr${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}${exact(i)}[v${i}]`);
     } else {
       graph.push(
         `[${i}:v:0]trim=start=${a}:end=${b},${timing},` +
         `scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,${touchFilter(c.touch, i)}${cropFilter(c.crop)}${lutFilter(c.lut, tmp, `cl${i}`)}${colorFilters(c.color)}${curvesFilter(c.curve)}` +
-        `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},settb=AVTB,format=yuv420p${maskFilter(c.mask, i)}${transformFilter(c.motion, W, H, `tf${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}[v${i}]`
+        `pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},settb=AVTB,format=yuv420p${maskFilter(c.mask, i)}${transformFilter(c.motion, W, H, `tf${i}`)}${fxFilters(c.fx, W, H)}${effects.ffChain(c.fx, W, H, { k: c.fxK ?? undefined, dur: len, beats: c.fxBeats, tag: `ce${i}`, fps })}${vf}${c.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}${exact(i)}[v${i}]`
       );
     }
     const vol = (c.volume == null ? 1 : c.volume).toFixed(3);
@@ -819,8 +823,9 @@ ipcMain.handle('export:start', async (event, project, outPath) => {
     const x = c.crossIn || 0;
     if (x > 0) {
       const style = XFADE[c.xStyle] ? c.xStyle : 'cross';
-      const off = joined - x;
-      graph.push(`[${vCur}][v${i}]xfade=transition=${XFADE[style](c.xDir || 'left')}:duration=${x.toFixed(3)}:offset=${off.toFixed(3)}[jx${i}]`);
+      const off = spots[i].a / fps;
+      const xv = Math.max(1, spots[i - 1].b - spots[i].a) / fps; // the overlap in whole frames
+      graph.push(`[${vCur}][v${i}]xfade=transition=${XFADE[style](c.xDir || 'left')}:duration=${xv.toFixed(4)}:offset=${off.toFixed(4)}[jx${i}]`);
       // Shake cut overlaps only briefly; its shake runs for the transition's full length after the cut.
       const fx = cutMomentFx(style, `jx${i}`, `jv${i}`, off, style === 'shake' ? off + (c.xLen || 0.5) : off + x, W, H, `m${i}`);
       if (fx) graph.push(...fx);
@@ -828,7 +833,7 @@ ipcMain.handle('export:start', async (event, project, outPath) => {
       graph.push(`[${aCur}][a${i}]acrossfade=d=${x.toFixed(3)}:c1=tri:c2=tri[ja${i}]`);
       joined += len - x;
     } else {
-      graph.push(`[${vCur}][v${i}]concat=n=2:v=1:a=0[jv${i}]`);
+      graph.push(`[${vCur}][v${i}]concat=n=2:v=1:a=0,setpts=N/(${fps}*TB)[jv${i}]`); // timed by counting frames, so joins leave no gaps
       graph.push(`[${aCur}][a${i}]concat=n=2:v=0:a=1[ja${i}]`);
       joined += len;
     }
@@ -2239,6 +2244,14 @@ ipcMain.handle('transcript:put', (_e, src, key, data) => {
 });
 
 // Saving a picture (a thumbnail) where the user chooses.
+// A plain picture Snippy makes for itself (the recap's black screens), kept in its own folder.
+ipcMain.handle('still:make', (_e, name, dataUrl) => {
+  const dir = path.join(app.getPath('userData'), 'stills');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${String(name).replace(/[^\w -]/g, '')}.png`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64'));
+  return file;
+});
 ipcMain.handle('image:save', async (_e, dataUrl, name) => {
   const jpg = /^data:image\/jpeg/.test(dataUrl);
   const r = await dialog.showSaveDialog(win, {

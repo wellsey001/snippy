@@ -93,6 +93,7 @@ const ICONS = {
   backdrop: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 8.500h18M3 15.500h18"/><path d="M7 3.500 4 6.500M13 3.500l-5 5M19 3.500l-5 5M9 15.500l-4.500 4.500M15 15.500l-5 5M20.500 16l-4.500 4.500"/>',
   hide: '<rect x="3" y="6" width="18" height="12" rx="3" stroke-dasharray="3 2.500"/><path d="M7.500 10.500h.01M12 10.500h.01M16.500 10.500h.01M7.500 13.800h.01M12 13.800h.01M16.500 13.800h.01" stroke-width="2.600"/>',
   follow: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="1.500"/><path d="M12 2.500v4M12 17.500v4M2.500 12h4M17.500 12h4"/>',
+  recap: '<rect x="3.500" y="5" width="17" height="15.500" rx="3"/><path d="M3.500 9.500h17M8 3v4M16 3v4"/><path d="M10.300 12.300v5l4-2.500z"/>',
   flag: '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   shuffle: '<path d="M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.8 0 3-1.3 4-3M13.5 10c1-1.7 2.2-3 4-3H21"/><path d="M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>',

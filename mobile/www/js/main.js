@@ -618,6 +618,8 @@ $('#edAspect').addEventListener('click', () => Sheets.format());
 $('#edName').addEventListener('click', () => Sheets.rename());
 $('#homeAutoCut').addEventListener('click', () => Sheets.autocut(true));
 $('#homeBoard').addEventListener('click', newBoard);
+$('#homeRecapName').textContent = `${SnippyRecap.yearOf()} recap`;
+$('#homeRecap').addEventListener('click', () => Sheets.recap(true));
 
 // The phone's back button: close what's open, then go home, then leave.
 (function backButton() {

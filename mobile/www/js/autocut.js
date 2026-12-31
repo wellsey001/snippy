@@ -16,7 +16,7 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
   const cap = (n) => `${n} clip${n === 1 ? '' : 's'}`;
   const ids = p ? [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId))])] : [];
   const st = {
-    picks: ids.filter((id) => { const m = Media.get(id); return m && m.kind !== 'audio'; }),
+    picks: ids.filter((id) => { const m = Media.get(id); return m && m.kind !== 'audio' && !m.plain; }),
     song: null, part: null, partId: null,
     style: p && AC_STYLES[p.autoStyleName] ? p.autoStyleName : 'Energetic',
     beatFx: !p || p.autoBeatFx !== false,

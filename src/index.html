@@ -415,7 +415,7 @@
           <label class="field">Music <select id="vtplMusic"></select></label>
           <label class="field">Length <select id="vtplLen"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">1 minute</option><option value="0">As long as the music</option></select></label>
         </div>
-        <label class="field">Title <input id="vtplText" type="text" class="text-input" maxlength="40" placeholder="Optional: shown at the start"></label>
+        <label class="field"><span id="vtplTextLabel">Title</span> <input id="vtplText" type="text" class="text-input" maxlength="60" placeholder="Optional: shown at the start"></label>
         <p id="vtplNote" class="hint"></p>
       </div>
       <div class="modal-actions">
@@ -774,6 +774,7 @@
   <script src="arrange.js"></script>
   <script src="safe-zones.js"></script>
   <script src="backdrop.js"></script>
+  <script src="recap.js"></script>
   <script src="templates.js"></script>
   <script src="order.js"></script>
   <script src="to-phone.js"></script>

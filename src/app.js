@@ -5560,7 +5560,7 @@ document.addEventListener('pointerdown', (e) => {
 let vtpl = { mode: 'template', style: 'quick', picks: [] };
 
 function openTemplatesModal(mode) {
-  const visual = state.media.filter((m) => m.kind !== 'audio');
+  const visual = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m));
   if (!visual.length) { toast('Import some videos or photos first'); return; }
   vtpl.mode = mode;
   const longOnes = visual.filter((m) => !isImage(m));
@@ -5572,7 +5572,8 @@ function openTemplatesModal(mode) {
   const styles = $('#vtplStyles');
   styles.textContent = '';
   for (const t of VIDEO_TEMPLATES) {
-    styles.append(h('button', { class: 'vtpl-style', 'aria-pressed': String(vtpl.style === t.id), onClick: () => { vtpl.style = t.id; openTemplatesModalRefresh(); } },
+    if (t.recap && mode === 'auto') continue;
+    styles.append(h('button', { class: 'vtpl-style', 'data-id': t.id, 'aria-pressed': String(vtpl.style === t.id), onClick: () => { vtplPick(t); } },
       h('span', { class: 'vtpl-swatch', style: `background:${t.swatch}` }), h('b', {}, t.name), h('small', {}, t.desc)));
   }
   const music = $('#vtplMusic');
@@ -5584,8 +5585,24 @@ function openTemplatesModal(mode) {
   $('#vtplModal').hidden = false;
 }
 
+// Black screens Snippy made itself: not something to cut up or show off.
+function isPlain(m) { return Boolean(m.plain) || /snippy-black-\d/.test(m.path || ''); }
+// The year recap uses everything, and its title is the opening line.
+function vtplPick(t) {
+  const was = VIDEO_TEMPLATES.find((x) => x.id === vtpl.style); const box = $('#vtplText');
+  const line = SnippyRecap.lines(SnippyRecap.yearOf())[0][1].replace(/\n/g, ' ');
+  if (vtpl.mode !== 'auto') {
+    if (t.recap && !(was && was.recap && vtpl.ready)) { vtpl.picks = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m)).map((m) => m.id); if (!box.value.trim()) box.value = line; $('#vtplLen').value = '0'; } else if (!t.recap && box.value === line) box.value = '';
+    vtpl.ready = true;
+  }
+  vtpl.style = t.id;
+  openTemplatesModalRefresh();
+}
 function openTemplatesModalRefresh() {
-  $('#vtplStyles').querySelectorAll('.vtpl-style').forEach((b, i) => b.setAttribute('aria-pressed', String(VIDEO_TEMPLATES[i].id === vtpl.style)));
+  const isRecap = vtpl.mode !== 'auto' && vtpl.style === 'recap';
+  $('#vtplTextLabel').textContent = isRecap ? 'Opening line' : 'Title';
+  $('#vtplLen').options[3].textContent = isRecap ? 'Everything once' : 'As long as the music';
+  $('#vtplStyles').querySelectorAll('.vtpl-style').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === vtpl.style)));
   const box = $('#vtplMedia');
   box.textContent = '';
   const visual = state.media.filter((m) => m.kind !== 'audio' && (vtpl.mode !== 'auto' || !isImage(m)));
@@ -5598,6 +5615,7 @@ function openTemplatesModalRefresh() {
   }
   $('#vtplNote').textContent = vtpl.mode === 'auto'
     ? 'Snippy looks for the loudest and busiest moments, then cuts them together in the chosen style. Your current edit is replaced (Ctrl+Z brings it back).'
+    : isRecap ? 'Your clips and photos go in date order, less than a second each, from where the song kicks in. For a voice at the start, add a voiceover or your own sound over the black screen afterwards. Your current edit is replaced (Ctrl+Z brings it back).'
     : 'Clips are used in the order you picked them, and reused if the video needs more shots. Your current edit is replaced (Ctrl+Z brings it back).';
 }
 
@@ -5756,6 +5774,64 @@ async function buildFromTemplate(tpl, opts) {
   return { shots: clips.length, total };
 }
 
+// The year recap (recap.js): black screen with the line, the year in order on the beat, then a goodnight.
+async function buildRecap(picks, musicId, len, line) {
+  const ms = picks.map(mediaById).filter(Boolean); const song = musicId ? mediaById(musicId) : null;
+  const y = SnippyRecap.yearOf();
+  let stop = false; const win = jobWindow(`${y} recap`, () => { stop = true; window.api.cancelHighlights?.(); });
+  const items = []; let from = 0; let beats = null; let bpm = 120; let black = null;
+  try {
+    if (song) {
+      win.update('Listening for where the song kicks in', 0.05);
+      try { const r = await cachedBeats(song); if (r.beats && r.beats.length > 8) { beats = r.beats; bpm = r.bpm || bpm; } } catch (e) { console.warn('recap beats', e); }
+      try { const a = await window.api.analyzeHighlights(song.path, song.duration, true, song.id); const db = (a.loud || []).map((v) => 10 ** (v / 20)); from = SnippyRecap.dropAt(db, a.step, Math.min(song.duration * 0.6, len || Math.min(60, ms.length * 0.6))); } catch (e) { console.warn('recap song', e); }
+    }
+    for (const [i, m] of ms.entries()) {
+      if (stop) return;
+      win.update(`Looking at ${m.name}`, 0.1 + (0.85 * i) / ms.length);
+      let t = null; try { const d = await window.api.mediaDate(m.path); t = d ? d.t : null; } catch { /* not known */ }
+      let best = null;
+      if (!isImage(m) && m.duration < 180) { try { const r = await window.api.analyzeHighlights(m.path, m.duration, m.hasAudio, m.id); best = SnippyRecap.bestIn(livelyScore(r.loud, r.motion), r.step, 0.7); } catch { /* a third of the way in */ } }
+      items.push({ id: m.id, kind: isImage(m) ? 'image' : 'video', duration: m.duration, t, best });
+    }
+    const [aw, ah] = ASPECTS[state.aspect]; const cv = document.createElement('canvas'); cv.width = aw; cv.height = ah; cv.getContext('2d', { alpha: false }).fillRect(0, 0, aw, ah);
+    const file = await window.api.makeStill(`snippy-black-${aw}x${ah}`, cv.toDataURL('image/png'));
+    black = state.media.find((m) => m.path === file);
+    if (!black) { black = { ...(await window.api.probe(file)), id: newId('m'), name: 'Black screen', plain: true }; state.media.push(black); }
+  } catch (err) { toast(`Couldn't make the recap: ${cleanError(err)}`); return; } finally { win.close(); }
+  if (stop) return;
+  const { from: at, shots } = SnippyRecap.plan({ items, beats, bpm, from, song: song ? song.duration : 0, len, slack: 0.5 });
+  const INTRO = 3.4; const OUTRO = 2.2;
+  commit();
+  const clip = (m, a, dur) => ({ ...newClip(m), in: a, out: isImage(m) ? dur : Math.min(m.duration, a + dur) });
+  state.clips = [clip(black, 0, INTRO), ...shots.map((s) => {
+    const m = mediaById(s.id); const c = clip(m, s.in, s.dur);
+    if (!isImage(m) && c.out - c.in < s.dur - 0.02) c.speed = Math.max(0.25, (c.out - c.in) / s.dur);
+    const r = m.width && m.height ? Math.max(aspectW() / m.width, aspectH() / m.height) / Math.min(aspectW() / m.width, aspectH() / m.height) : 1;
+    if (r > 1.002) c.zoom = Number(Math.min(6, r).toFixed(4));
+    c.volume = song ? 0 : 0.6;
+    return c;
+  }), clip(black, 0, OUTRO)];
+  state.overlays = []; state.stickers = []; state.adjust = []; state.texts = [];
+  const total = totalDuration();
+  if (song) {
+    state.audio = state.audio.filter((a) => a.mediaId !== song.id);
+    const lead = Math.min(INTRO, at);
+    if (lead > 0.3) state.audio.push({ ...newAudioItem(song, 0), start: INTRO - lead, in: at - lead, out: at, volume: 0.22, fadeIn: Math.min(1, lead / 2), fadeOut: 0 });
+    const a = { ...newAudioItem(song, 0), start: Math.max(0, INTRO + CUT_LEAD), in: at, out: Math.min(song.duration, at + total - INTRO - CUT_LEAD), volume: 1, fadeIn: 0, fadeOut: OUTRO };
+    if (beats) { a.beats = beats; a.bpm = bpm; }
+    state.audio.push(a);
+  }
+  const words = (text, start, dur, extra) => state.texts.push({ ...T_TEXT, id: newId('t'), text, size: 5.2, start, dur, ...extra });
+  const typed = (line || '').trim(); const known = SnippyRecap.lines(y).find((l) => !typed || l[1].replace(/\n/g, ' ') === typed);
+  words(known ? known[1] : typed.replace(/, (?=\S)/, ',\n'), 0.25, INTRO - 0.25, { anim: 'typewriter' });
+  words(SnippyRecap.endings(y)[0][1], total - OUTRO + 0.3, OUTRO - 0.3, { anim: 'fade' });
+  overlayKey = null; selection = []; state.selected = null;
+  seek(0); renderAll(); refreshPreview();
+  toast(`${y} recap: ${shots.length} shots, ${fmt(total)}. Swap any shot you like, and Ctrl+Z undoes it.`);
+}
+const aspectW = () => ASPECTS[state.aspect][0]; const aspectH = () => ASPECTS[state.aspect][1];
+
 async function vtplGo() {
   const tpl = VIDEO_TEMPLATES.find((t) => t.id === vtpl.style);
   const picks = vtpl.picks.slice();
@@ -5764,6 +5840,7 @@ async function vtplGo() {
   const maxLen = Number($('#vtplLen').value) || 0;
   const title = $('#vtplText').value;
   $('#vtplModal').hidden = true;
+  if (vtpl.mode !== 'auto' && tpl.recap) { await buildRecap(picks, musicId, maxLen, title); return; }
   if (vtpl.mode !== 'auto') {
     const r = await buildFromTemplate(tpl, { picks, musicId, maxLen, title });
     toast(`Made a ${fmt(r.total)} video from ${r.shots} shots. Swap clips or words as you like, and Ctrl+Z undoes it.`);
@@ -8923,7 +9000,7 @@ function acRefresh() {
   acShowUnderstood();
   const box = $('#acMedia');
   box.textContent = '';
-  for (const m of state.media.filter((x) => x.kind !== 'audio')) {
+  for (const m of state.media.filter((x) => x.kind !== 'audio' && !isPlain(x))) {
     const n = ac.picks.indexOf(m.id);
     const off = ac.kind === 'talking' && (isImage(m) || !m.hasAudio);
     box.append(h('button', {
@@ -8941,7 +9018,7 @@ function acRefresh() {
 // a length, a description, or a tidied-up talking video.
 async function openAutoCut(more = false) {
   closeSmart();
-  const visual = state.media.filter((m) => m.kind !== 'audio');
+  const visual = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m));
   if (!visual.length) {
     toast('Import some clips or photos first, then press Auto edit');
     importPaths(await window.api.pickFiles()).then(() => { if (state.media.some((m) => m.kind !== 'audio')) openAutoCut(more); });
@@ -8958,7 +9035,7 @@ async function openAutoCut(more = false) {
   $('#acModal').hidden = false;
 }
 function acQuickNote() {
-  const n = state.media.filter((m) => m.kind !== 'audio').length; const locked = state.clips.filter((c) => c.lock).length;
+  const n = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m)).length; const locked = state.clips.filter((c) => c.lock).length;
   $('#acQuick').textContent = $('#acMore').open ? 'Uses the choices below.' : locked ? `Keeps your ${locked} locked shot${locked === 1 ? '' : 's'} and cuts the rest again.`
     : `Uses ${n === 1 ? 'your clip' : `all ${n} of your clips and photos`}${state.media.some((m) => m.kind === 'audio' && m.duration > 8) ? ', cut to the music in your project' : ''}. You get a few versions to pick from.`;
 }
@@ -9452,7 +9529,7 @@ async function autoEdit() {
     if (await newMomentsForShots()) toast(`Kept your locked shot${kept === 1 ? '' : `s (${kept})`} and cut the rest again. Unlock them to start from scratch.`);
     return;
   }
-  const visual = state.media.filter((m) => m.kind !== 'audio');
+  const visual = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m));
   if (!visual.length) { toast('Add your videos and photos first, then press Auto edit'); return; }
   const longest = (list) => list.filter(Boolean).sort((x, y) => y.duration - x.duration)[0] || null;
   let song = longest(state.audio.map((a) => mediaById(a.mediaId)).filter((m) => m && m.kind === 'audio'))

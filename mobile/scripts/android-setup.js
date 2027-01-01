@@ -97,6 +97,9 @@ const [a, b, c] = version.split('.').map(Number);
 const code = a * 1000000 + b * 100 + c;
 const gradleFile = path.join(app, 'build.gradle');
 let g = fs.readFileSync(gradleFile, 'utf8');
+// Google's video converter, for files the page can't open (Converter.java).
+if (!g.includes('media3-transformer')) g = g.replace(/dependencies\s*\{/, (x) => `${x}\n${['transformer', 'effect', 'common'].map((m) => `    implementation "androidx.media3:media3-${m}:1.6.1"`).join('\n')}`);
+must(g.includes('media3-transformer'), 'add the video converter to app/build.gradle');
 must(/versionCode\s+\d+/.test(g), 'find versionCode in app/build.gradle');
 g = g.replace(/versionCode\s+\d+/, `versionCode ${code}`).replace(/versionName\s+"[^"]*"/, `versionName "${version}"`);
 fs.writeFileSync(gradleFile, g);

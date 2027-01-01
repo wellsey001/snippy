@@ -1,11 +1,25 @@
 'use strict';
-// The year recap: a black screen with "and with that, 2026 comes to an end", then the year's photos and
+// The recap (of a year, a month, a trip or anything else): a black screen with "and with that, 2026 comes to an end", then the year's photos and
 // videos in order, cut fast to the music from where it kicks in, then a goodnight. Shared by both apps.
 (function () {
   // From October it's this year's recap; before that, last year's.
   const yearOf = (d = new Date()) => (d.getMonth() >= 9 ? d.getFullYear() : d.getFullYear() - 1);
-  const lines = (y) => [['plain', `and with that,\n${y}\ncomes to an end`], ['season', `and with that,\nthe ${y} season\ncomes to an end`]];
-  const endings = (y) => [['night', 'goodnight.'], ['next', `see you in ${y + 1}`], ['none', '']];
+  // What it can be a recap of: { id, name, line (the opening words), next (the other way to say goodbye) }.
+  const occasions = ({ year = yearOf(), month = '' } = {}) => [
+    { id: 'year', name: 'A year', line: `and with that,\n${year}\ncomes to an end`, next: `see you in ${year + 1}` },
+    { id: 'month', name: 'A month', line: `and with that,\n${month || 'this month'}\ncomes to an end`, next: 'see you next month' },
+    { id: 'season', name: 'A season', line: `and with that,\nthe ${year} season\ncomes to an end`, next: 'see you next season' },
+    { id: 'trip', name: 'A trip', line: 'and with that,\nthe trip\ncomes to an end', next: 'until next time' },
+    { id: 'party', name: 'An event', line: 'and with that,\nthe party\nis over', next: 'until next time' },
+    { id: 'own', name: 'Something else', line: '', next: 'the end' },
+  ];
+  // From when the photos and videos were taken: a year's worth or a month's, and which.
+  function about(times, locale = undefined) {
+    const ts = times.filter((t) => t != null).sort((a, b) => a - b);
+    if (!ts.length) return { id: 'year', year: yearOf(), month: '' };
+    const mid = new Date(ts[Math.floor(ts.length / 2)]); const span = (ts[ts.length - 1] - ts[0]) / 864e5;
+    return { id: span > 45 ? 'year' : 'month', year: mid.getFullYear(), month: mid.toLocaleDateString(locale, { month: 'long' }) };
+  }
   const TARGET = 0.68; // seconds a shot, as the best-known versions have it (35 in about 24 seconds)
 
   // Where a song kicks in: the biggest step up from quiet to loud that lasts. levels: loudness (0-1) every
@@ -81,7 +95,7 @@
     return out;
   }
 
-  const api = { yearOf, lines, endings, dropAt, plan, bestIn, months };
+  const api = { yearOf, occasions, about, dropAt, plan, bestIn, months };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.SnippyRecap = api;
 }());

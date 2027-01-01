@@ -55,10 +55,24 @@ const Media = (() => {
   }
 
   // Reads one file in. Returns its media record.
+  // Adds a file, or throws an error with .code: 'kind' (not a file for Snippy), 'space' (the phone's
+  // full) or 'open' (it can't be opened here as it is).
   async function add(file) {
+    const bad = (code, msg, from) => Object.assign(new Error(`${file.name}: ${msg}`), { code, file, from });
+    if (!file.size) throw bad('open', 'it\u2019s empty');
+    let id = null;
+    try { return await read(file, (x) => { id = x; }); } catch (e) {
+      if (e.code) throw e;
+      Log.add('add:', file.name, file.type, `${(file.size / 1e6).toFixed(1)} MB`, e);
+      if (id) { if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } await Store.deleteBlob(id).catch(() => {}); }
+      if (e.name === 'QuotaExceededError' || /quota|space/i.test(e.message || '')) throw bad('space', 'there isn\u2019t enough space left on your phone', e);
+      throw bad('open', 'it can\u2019t be opened', e);
+    }
+  }
+  async function read(file, made) {
     const kind = kindOf(file);
-    if (!kind) throw new Error(`${file.name}: Snippy can’t use this kind of file`);
-    const id = uid('m');
+    if (!kind) throw new Error('not a kind the picker knows');
+    const id = uid('m'); made(id);
     await Store.putBlob(id, file);
     const u = URL.createObjectURL(file);
     urls.set(id, u);
@@ -88,7 +102,10 @@ const Media = (() => {
         else { v.currentTime = 1e7; await once(v, 'seeked', 20000).catch(() => {}); m.duration = Number.isFinite(v.duration) ? v.duration : v.currentTime; }
       } else m.duration = v.duration;
       m.width = v.videoWidth; m.height = v.videoHeight;
+      // Some videos open but have no picture this phone can show: better to say so now than in an edit.
+      if (!v.videoWidth) throw new Error('no picture');
       if (v.readyState < 2) await once(v, 'loadeddata').catch(() => {});
+      if (v.error) throw new Error(v.error.message || 'the picture can\u2019t be read');
       await seekTo(v, Math.min(0.15, m.duration / 2)).catch(() => {});
       m.thumb = snap(v);
       v.removeAttribute('src'); v.load();

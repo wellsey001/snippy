@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SnippySavePlugin.class);
         registerPlugin(SharedInPlugin.class);
         registerPlugin(KeepAwakePlugin.class);
+        registerPlugin(ConvertPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

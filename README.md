@@ -47,7 +47,8 @@ Snippy for Android is laid out for phones: a big preview, a timeline you scroll 
 - **Fix the sound**: one tap evens out the voices, cleans background noise and turns the music down while people talk (also on Windows, under Project, Sound)
 - **Versions**: go back to an earlier copy of a project. On Windows a copy is kept at each save (Project, Earlier versions)
 - **Plan and film**: a storyboard of scenes, a camera with your script scrolling on screen (teleprompter), several takes per scene to compare, and one tap to put the best ones together
-- **Year recap**: "and with that, 2026 comes to an end" on black, then your photos and videos in date order, cut fast from where the song kicks in, then a goodnight. Say the line yourself or add a sound you have. (On Windows: Make from a template, Year recap)
+- **Recap** (in Auto edit): "and with that, 2026 comes to an end" on black, then your photos and videos in date order, cut fast from where the song kicks in, then a goodnight. For a year, a month, a season, a trip or anything else. Say the line yourself or add a sound you have. (On Windows: Make from a template, Recap)
+- **Files that won't open**: Snippy names each one, says what it is, and offers to convert it (HEIC photos to JPG, other videos to MP4). Settings, Which files work? shows what your phone can open. On Windows, HEIC photos just work, and Smart tools, Convert files makes copies your phone can use.
 - **Templates**: the same six ready-made styles as on Windows, cut to your music
 - **Person**: blur or replace what's behind someone, make them glow or stand out in colour, put words behind them, or show only the person on top of another clip. It runs on the phone
 - **Blur box**: hide a number plate, a face or an address with a blur or pixelated box. Tap **Follow** and it moves with what's under it, or move it yourself. Stickers and pictures on top can follow things too. (On Windows: Stickers, Blur box, then Track motion)

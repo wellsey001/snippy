@@ -22,6 +22,7 @@ const { kfExpr, kfMax, hasMotion, migrateMotion } = require('./src/keyframes');
 const crypto = require('crypto');
 const report = require('./report');
 const backdrop = require('./src/backdrop');
+const fileKind = require('./src/file-kind');
 
 report.start(app, ipcMain);
 
@@ -623,8 +624,8 @@ ipcMain.handle('dialog:import', async () => {
     title: 'Import media',
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: 'Video, audio and photos', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'jpg', 'jpeg', 'png', 'webp', 'bmp'] },
-      { name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp'] },
+      { name: 'Video, audio and photos', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'heic', 'heif', 'avif', 'tif', 'tiff', 'wmv', 'mts', 'm2ts', 'mpg', 'mpeg', '3gp', 'flv', 'wma'] },
+      { name: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'heic', 'heif', 'avif', 'tif', 'tiff'] },
       { name: 'Video', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] },
       { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus'] },
     ],
@@ -1630,6 +1631,52 @@ ipcMain.handle('proxy:make', (event, src, duration, id) => new Promise((resolve,
     resolve({ path: out, url: pathToFileURL(out).href });
   });
 }));
+
+// ---------- turning files other apps or phones can't open into ones they can
+// MP4 (H.264 and AAC), JPG or M4A, in Videos\\Snippy converted. The original is never touched.
+ipcMain.handle('convert:pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Pick files to convert', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videos, photos and sounds', extensions: ['*'] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('convert:show', (_e, p) => shell.showItemInFolder(p));
+const whatIs = async (src) => {
+  const fh = await fs.promises.open(src, 'r'); let kind;
+  try {
+    const { size } = await fh.stat();
+    kind = await fileKind.look({ name: path.basename(src), size, read: async (a, b) => { const buf = Buffer.alloc(Math.max(0, b - a)); const { bytesRead } = await fh.read(buf, 0, buf.length, a); return new Uint8Array(buf.subarray(0, bytesRead)); } });
+  } finally { await fh.close(); }
+  return kind;
+};
+ipcMain.handle('convert:look', (_e, src) => whatIs(src));
+ipcMain.handle('convert:run', async (_e, src, hidden = false) => {
+  const kind = await whatIs(src);
+  if (!kind.to) throw new Error(`${kind.name}. ${kind.why}`);
+  const ext = { JPG: 'jpg', MP4: 'mp4', M4A: 'm4a' }[kind.to];
+  const dir = hidden ? path.join(app.getPath('userData'), 'converted') : path.join(app.getPath('videos'), 'Snippy converted');
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.basename(src).replace(/\.[^.]+$/, ''); let out = path.join(dir, `${base}.${ext}`);
+  const st = fs.statSync(src);
+  if (hidden) { // one made earlier from the same file does again
+    out = path.join(dir, `${base} ${crypto.createHash('sha1').update(`${src}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 8)}.${ext}`);
+    if (fs.existsSync(out)) return { path: out, name: kind.name, to: kind.to };
+  } else for (let n = 2; fs.existsSync(out); n++) out = path.join(dir, `${base} (${n}).${ext}`);
+  let when = st.mtime;
+  const read = async (a, b) => { const f = await fs.promises.open(src, 'r'); try { const buf = Buffer.alloc(Math.max(0, b - a)); const { bytesRead } = await f.read(buf, 0, buf.length, a); return new Uint8Array(buf.subarray(0, bytesRead)); } finally { await f.close(); } };
+  const d = await mediaDate({ kind: kind.to === 'JPG' ? 'image' : 'video', name: path.basename(src), size: st.size, read, fileTime: st.mtimeMs }).catch(() => null);
+  if (d && d.t) when = new Date(d.t);
+  const args = ['-y', '-v', 'error', '-i', src]; let raw = null;
+  if (kind.name === 'HEIC photo') { // FFmpeg can't put these together, so libheif does
+    const im = await require('heic-decode')({ buffer: await fs.promises.readFile(src) });
+    raw = path.join(app.getPath('temp'), `snippy-heic-${process.pid}-${Date.now()}.rgba`); await fs.promises.writeFile(raw, im.data);
+    args.splice(3, 2, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${im.width}x${im.height}`, '-i', raw);
+  }
+  if (kind.to === 'JPG') args.push('-frames:v', '1', '-q:v', '2', '-pix_fmt', 'yuvj420p', '-update', '1', out);
+  else if (kind.to === 'M4A') args.push('-vn', '-c:a', 'aac', '-b:a', '192k', out);
+  else args.push('-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale='trunc(iw/2)*2':'trunc(ih/2)*2',format=yuv420p", '-c:v', 'libx264', '-preset', 'fast', '-crf', '19', '-c:a', 'aac', '-b:a', '192k', '-map_metadata', '0', '-movflags', '+faststart', out);
+  try { await run(FFMPEG, args); } catch (e) { fs.rmSync(out, { force: true }); throw new Error(`${kind.name} that couldn't be read: ${lastLines(e.message)}`); } finally { if (raw) fs.rmSync(raw, { force: true }); }
+  try { fs.utimesSync(out, st.atime, when); } catch { /* it keeps its date where it can */ }
+  return { path: out, name: kind.name, to: kind.to };
+});
 
 // ---------- voice effects, sound effects, reversed clips and freeze frames
 // Results are kept in the app's folder, named after the source and its last change.

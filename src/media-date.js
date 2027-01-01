@@ -62,7 +62,11 @@
   // Returns { t, from: 'inside' | 'name' | 'file' } or null. fileTime: the file's own date, if any.
   async function mediaDate({ kind, name, size, read, fileTime }) {
     let t = null;
-    try { t = kind === 'image' ? fromPhoto(await read(0, Math.min(size, 768 * 1024))) : await fromMovie(read, size); } catch { /* not in there */ }
+    try {
+      const K = 768 * 1024;
+      t = kind === 'image' ? fromPhoto(await read(0, Math.min(size, K))) : await fromMovie(read, size);
+      if (!t && kind === 'image' && size > K) t = fromPhoto(await read(Math.max(K, size - K), size)); // some HEIC photos keep it at the end
+    } catch { /* not in there */ }
     if (t) return { t, from: 'inside' };
     t = fromName(name);
     if (t) return { t, from: 'name' };

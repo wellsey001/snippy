@@ -267,10 +267,12 @@ async function importPaths(paths, opts = {}) {
   if (!paths.length) return;
   const wasEmpty = state.clips.length === 0;
   const audioWasEmpty = state.audio.length === 0;
-  const added = [];
+  const added = []; const failed = [];
   for (const p of paths) {
     try {
-      let info = await window.api.probe(p);
+      // Photos the editor can't show (from iPhones, scanners and cameras) become JPGs; the originals stay as they are.
+      const real = /\.(heic|heif|avif|tiff?|dng)$/i.test(p) ? (await window.api.convertFile(p, true)).path : p;
+      let info = await window.api.probe(real);
       if (!info.hasVideo && !info.hasAudio) { toast(`${info.name} has no video or sound, so it was skipped`); continue; }
       if (opts.askCrop && info.kind === 'audio' && info.duration >= CROP_MIN_LEN) {
         const res = await cropAudioDialog(info);
@@ -286,9 +288,11 @@ async function importPaths(paths, opts = {}) {
       queueProxy(m);
     } catch (err) {
       console.error(err);
-      toast(`Couldn't read ${p.split(/[\\/]/).pop()}`);
+      const k = await window.api.lookAtFile(p).catch(() => null);
+      failed.push(`${p.split(/[\\/]/).pop()} (${k ? `${k.name}. ${k.why || 'It may be damaged: try Smart tools, Convert files'}` : cleanError(err)})`);
     }
   }
+  if (failed.length) toast(`Couldn't add ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `, and ${failed.length - 4} more` : ''}`);
   if (added.length) markDirty();
   const newVideo = wasEmpty ? added.filter((m) => m.kind !== 'audio') : [];
   const newAudio = audioWasEmpty ? added.filter((m) => m.kind === 'audio') : [];
@@ -300,6 +304,22 @@ async function importPaths(paths, opts = {}) {
   }
   renderAll();
   if (newVideo.length || newAudio.length) seek(newVideo.length ? 0 : state.playhead);
+}
+
+// ---------- Convert files: makes copies that phones and other apps can open
+async function convertFiles() {
+  const paths = await window.api.pickToConvert(); if (!paths.length) return;
+  let stop = false; const win = jobWindow('Converting', () => { stop = true; }); const done = []; const bad = [];
+  try {
+    for (const [i, p] of paths.entries()) {
+      if (stop) break;
+      const name = p.split(/[\\/]/).pop();
+      win.update(`${i + 1} of ${paths.length}: ${name}`, i / paths.length);
+      try { done.push((await window.api.convertFile(p)).path); } catch (err) { console.error(err); bad.push(`${name}: ${cleanError(err)}`); }
+    }
+  } finally { win.close(); }
+  if (done.length) window.api.showConverted(done[0]);
+  toast(`${done.length ? `${done.length} converted, in Videos, Snippy converted. Your originals are untouched.` : 'Nothing was converted.'}${bad.length ? ` Couldn't convert ${bad.join('; ')}` : ''}`);
 }
 
 // ---------- crop a song before it's added
@@ -5587,10 +5607,10 @@ function openTemplatesModal(mode) {
 
 // Black screens Snippy made itself: not something to cut up or show off.
 function isPlain(m) { return Boolean(m.plain) || /snippy-black-\d/.test(m.path || ''); }
-// The year recap uses everything, and its title is the opening line.
+// The recap uses everything, and its title is the opening line.
 function vtplPick(t) {
   const was = VIDEO_TEMPLATES.find((x) => x.id === vtpl.style); const box = $('#vtplText');
-  const line = SnippyRecap.lines(SnippyRecap.yearOf())[0][1].replace(/\n/g, ' ');
+  const line = SnippyRecap.occasions()[0].line.replace(/\n/g, ' ');
   if (vtpl.mode !== 'auto') {
     if (t.recap && !(was && was.recap && vtpl.ready)) { vtpl.picks = state.media.filter((m) => m.kind !== 'audio' && !isPlain(m)).map((m) => m.id); if (!box.value.trim()) box.value = line; $('#vtplLen').value = '0'; } else if (!t.recap && box.value === line) box.value = '';
     vtpl.ready = true;
@@ -5601,6 +5621,8 @@ function vtplPick(t) {
 function openTemplatesModalRefresh() {
   const isRecap = vtpl.mode !== 'auto' && vtpl.style === 'recap';
   $('#vtplTextLabel').textContent = isRecap ? 'Opening line' : 'Title';
+  if (isRecap) $('#vtplText').setAttribute('list', 'recapLines'); else $('#vtplText').removeAttribute('list');
+  if (!$('#recapLines').children.length) for (const o of SnippyRecap.occasions({ month: new Date(Date.now() - 12096e5).toLocaleDateString(undefined, { month: 'long' }) })) if (o.line) $('#recapLines').append(h('option', { value: o.line.replace(/\n/g, ' ') }));
   $('#vtplLen').options[3].textContent = isRecap ? 'Everything once' : 'As long as the music';
   $('#vtplStyles').querySelectorAll('.vtpl-style').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === vtpl.style)));
   const box = $('#vtplMedia');
@@ -5774,11 +5796,10 @@ async function buildFromTemplate(tpl, opts) {
   return { shots: clips.length, total };
 }
 
-// The year recap (recap.js): black screen with the line, the year in order on the beat, then a goodnight.
+// The recap (recap.js): black screen with the line, everything in date order on the beat, then a goodnight.
 async function buildRecap(picks, musicId, len, line) {
   const ms = picks.map(mediaById).filter(Boolean); const song = musicId ? mediaById(musicId) : null;
-  const y = SnippyRecap.yearOf();
-  let stop = false; const win = jobWindow(`${y} recap`, () => { stop = true; window.api.cancelHighlights?.(); });
+  let stop = false; const win = jobWindow('Recap', () => { stop = true; window.api.cancelHighlights?.(); });
   const items = []; let from = 0; let beats = null; let bpm = 120; let black = null;
   try {
     if (song) {
@@ -5823,12 +5844,12 @@ async function buildRecap(picks, musicId, len, line) {
     state.audio.push(a);
   }
   const words = (text, start, dur, extra) => state.texts.push({ ...T_TEXT, id: newId('t'), text, size: 5.2, start, dur, ...extra });
-  const typed = (line || '').trim(); const known = SnippyRecap.lines(y).find((l) => !typed || l[1].replace(/\n/g, ' ') === typed);
-  words(known ? known[1] : typed.replace(/, (?=\S)/, ',\n'), 0.25, INTRO - 0.25, { anim: 'typewriter' });
-  words(SnippyRecap.endings(y)[0][1], total - OUTRO + 0.3, OUTRO - 0.3, { anim: 'fade' });
+  const typed = (line || '').trim(); const known = SnippyRecap.occasions().find((l) => !typed || l.line.replace(/\n/g, ' ') === typed);
+  words(known ? known.line : typed.replace(/, (?=\S)/, ',\n'), 0.25, INTRO - 0.25, { anim: 'typewriter' });
+  words('goodnight.', total - OUTRO + 0.3, OUTRO - 0.3, { anim: 'fade' });
   overlayKey = null; selection = []; state.selected = null;
   seek(0); renderAll(); refreshPreview();
-  toast(`${y} recap: ${shots.length} shots, ${fmt(total)}. Swap any shot you like, and Ctrl+Z undoes it.`);
+  toast(`Recap: ${shots.length} shots, ${fmt(total)}. Swap any shot you like, and Ctrl+Z undoes it.`);
 }
 const aspectW = () => ASPECTS[state.aspect][0]; const aspectH = () => ASPECTS[state.aspect][1];
 
@@ -5877,6 +5898,7 @@ async function vtplGo() {
 }
 let autoCancelled = false;
 
+$('#convertBtn').addEventListener('click', () => { convertFiles(); });
 $('#vtplBtn').addEventListener('click', () => openTemplatesModal('template'));
 $('#autoBtn').addEventListener('click', () => openTemplatesModal('auto'));
 $('#vtplGo').addEventListener('click', vtplGo);

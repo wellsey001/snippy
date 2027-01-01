@@ -11,7 +11,7 @@ const CUT_LEAD = 1 / 30; // cuts land a frame early: the eye is a touch slower t
 
 // Auto edit: everything in the project (or clips picked from the home screen) cut to the song. The main
 // choices are up front; which clips, a length and a description are under More options.
-Sheets.autocut = function autocut(fromHome = false, preset = null) {
+Sheets.autocut = function autocut(fromHome = false, preset = null, carry = null) {
   const p = fromHome ? null : App.p;
   const cap = (n) => `${n} clip${n === 1 ? '' : 's'}`;
   const ids = p ? [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId))])] : [];
@@ -38,6 +38,8 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     st.song = (p.autoSong && Media.get(p.autoSong)) || songs[0] || null;
     if (st.song && p.autoPart && p.autoSong === st.song.id) { st.part = p.autoPart; st.len = 'part'; }
   }
+  // Coming back from Recap with what was picked there
+  if (carry) { pool = [...new Set([...pool, ...carry.picks.map(Media.get)])].filter(Boolean); st.picks = carry.picks; if (carry.song && carry.song !== st.song) { st.song = carry.song; st.part = null; st.len = 'song'; } }
   const locked = p ? p.clips.filter((c) => c.lock).length : 0;
   // The button at the bottom and the tick at the top both make the video
   const go = async () => {
@@ -134,6 +136,7 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
     if (preset && preset.prompt) more.open = true;
     b.append(
       h('div', { class: 'beta-note', role: 'note' }, h('b', null, 'BETA'), h('span', null, 'Auto edit is still being worked on, so some results may need a tidy up. Undo always takes you back.')),
+      autoKind('beat', () => Sheets.recap(fromHome, { picks: st.picks, song: st.song })),
       preset ? h('p', { class: 'hint', style: { marginTop: '0' } }, `${cap(preset.media.length)} added. Add a song if you like, then tap \u2713 or Make my video.`)
         : p ? h('p', { class: 'hint', style: { marginTop: '0' } }, `Finds the best moments in your ${cap(st.picks.length)} and cuts them together.`) : null,
       locked ? sw(`Keep my ${locked === 1 ? 'locked clip' : `${locked} locked clips`}`, 'Keeps the cuts and changes what the other clips show', 'keepLocked') : null,
@@ -147,6 +150,11 @@ Sheets.autocut = function autocut(fromHome = false, preset = null) {
       p && p.clips.length ? h('p', { class: 'hint' }, 'This replaces what\u2019s on your timeline. You can undo it.') : null);
   }, { tall: true, onDone: go });
 };
+
+// The two things Auto edit makes. other() opens the one that isn't showing.
+function autoKind(now, other) {
+  return field('What to make', chips([['beat', 'Cut to the beat'], ['recap', 'Recap']], now, (v) => { if (v !== now) other(); }));
+}
 
 const AutoCut = {
   async make(st, existing) {

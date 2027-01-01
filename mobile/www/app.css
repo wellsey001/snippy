@@ -361,3 +361,8 @@ input.swatch.any::-webkit-color-swatch-wrapper { padding: 0; } input.swatch.any:
 .hide-tiles .btn { flex-direction: column; height: auto; min-height: 76px; gap: 6px; }
 .hide-tiles i { display: block; width: 44px; height: 26px; border-radius: 5px; background: rgba(255, 255, 255, .55); filter: blur(3px); }
 .hide-tiles i.round { width: 32px; height: 32px; border-radius: 50%; } .hide-tiles i.pix { filter: none; background: repeating-conic-gradient(#fff9 0 25%, #fff4 0 50%) 0 / 12px 12px; }
+
+.bad-list { display: flex; flex-direction: column; gap: 8px; max-height: 42vh; overflow-y: auto; margin: 10px 0 14px; }
+.bad-file { background: rgba(255, 255, 255, .06); border-radius: 12px; padding: 10px 12px; }
+.bad-file b { display: block; font-size: 14px; overflow-wrap: anywhere; } .bad-file span { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.bad-file em { font-style: normal; font-weight: 700; color: #86efac; } .bad-file em.no { color: #fca5a5; }

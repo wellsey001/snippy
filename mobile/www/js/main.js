@@ -170,16 +170,20 @@ function pickFiles(input) {
 }
 
 async function importFiles(files, title = 'Adding your clips') {
-  const out = [];
+  const out = []; const failed = [];
   if (!files.length) return out;
   Busy.show(title, '', { cancel: false });
   try {
     for (let i = 0; i < files.length; i++) {
       Busy.update(i / files.length, `${i + 1} of ${files.length}: ${files[i].name}`);
-      try { out.push(await Media.add(files[i])); } catch (err) { toast(err.message, 4000); }
+      try { out.push(await Media.add(files[i])); } catch (err) { failed.push(err); }
     }
   } finally { Busy.hide(); }
-  return out;
+  // Anything that wouldn't open: says what it is, and offers to turn it into something that will.
+  if (failed.length) out.push(...await Convert.offer(failed));
+  // In the order they were picked, converted ones included.
+  const at = (m) => { const i = files.findIndex((f) => f === (Convert.from.get(m) || null) || f.name === m.name); return i < 0 ? files.length : i; };
+  return out.map((m, i) => [at(m), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 }
 
 function clipFor(m) {
@@ -231,7 +235,6 @@ async function takeShared() {
   S.done().catch(() => {});
   if (!got.length) { toast('Those files couldn\u2019t be opened'); return; }
   const ms = (await importFiles(got)).filter((m) => m.kind !== 'audio');
-  if (got.length > ms.length) toast(`${got.length - ms.length} of ${got.length} couldn\u2019t be opened, so they\u2019re left out`, 5000);
   if (!ms.length) return;
   // Sent with "AutoCut, please" ('Member Berries): straight into AutoCut, ready for a song.
   if (autocut) {
@@ -618,8 +621,6 @@ $('#edAspect').addEventListener('click', () => Sheets.format());
 $('#edName').addEventListener('click', () => Sheets.rename());
 $('#homeAutoCut').addEventListener('click', () => Sheets.autocut(true));
 $('#homeBoard').addEventListener('click', newBoard);
-$('#homeRecapName').textContent = `${SnippyRecap.yearOf()} recap`;
-$('#homeRecap').addEventListener('click', () => Sheets.recap(true));
 
 // The phone's back button: close what's open, then go home, then leave.
 (function backButton() {
@@ -627,6 +628,7 @@ $('#homeRecap').addEventListener('click', () => Sheets.recap(true));
   if (!AppPlugin) return;
   AppPlugin.addListener('backButton', () => {
     if (!$('#busy').hidden) return;
+    if (Convert.close) { Convert.close(); return; }
     if (Voice.box) return;
     if (Film.on) { if (Film.leave) Film.leave(); return; }
     if (!$('#sheet').hidden) { closeSheet(); return; }
@@ -646,7 +648,7 @@ $('#homeSettings').addEventListener('click', () => {
     lite.addEventListener('change', () => { try { localStorage.setItem('snippy.lightPreview', String(lite.checked)); } catch { /* not kept */ } Previews.start(); });
     body.append(h('label', { class: 'switch-row' }, h('span', null, 'Opening animation', h('small', null, 'Plays when you open Snippy')), box),
       h('label', { class: 'switch-row' }, h('span', null, 'Smooth previews', h('small', null, 'Makes a small copy of big videos while you edit. Exports still use the full-quality originals.')), lite),
-      h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => Log.sheet() }, h('span', { html: icon('flag', 18) }), 'Report a problem')));
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn', onClick: () => Log.sheet() }, h('span', { html: icon('flag', 18) }), 'Report a problem'), h('button', { class: 'btn', onClick: () => Convert.list() }, 'Which files work?')));
     const season = h('div', { 'data-seasonal-setting': '', style: 'margin-top:14px' });
     body.append(season);
     if (window.Seasonal) window.Seasonal.settings();

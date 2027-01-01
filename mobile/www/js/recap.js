@@ -1,5 +1,5 @@
 'use strict';
-// The year recap screen (the plan itself is shared/recap.js).
+// Recap, the other half of Auto edit: a year, a month, a trip, in date order (the plan itself is shared/recap.js).
 
 const Recap = {
   // A plain black picture the shape of the project, made once.
@@ -20,8 +20,8 @@ const Recap = {
   },
 
   async make(st, p) {
-    const y = SnippyRecap.yearOf(); const ms = st.picks.map(Media.get).filter(Boolean);
-    Busy.show(`${y} recap`, 'Getting your year in order\u2026'); Previews.hold(true);
+    const ms = st.picks.map(Media.get).filter(Boolean);
+    Busy.show('Recap', 'Putting everything in date order\u2026'); Previews.hold(true);
     const check = () => { if (Busy.cancelled) throw new Error('cancelled'); };
     try {
       if (p) await Versions.keep(p, 'Before the recap');
@@ -74,7 +74,7 @@ const Recap = {
       if (OUT) words(st.end, total - OUT + 0.3, OUT - 0.3);
       if (st.months) for (const m of SnippyRecap.months(shots, intro)) words(m.text, m.start, m.dur, { size: 4.2, position: 'bottom', offsetY: -0.06, anim: 'none' });
       q.autoPicks = ms.map((m) => m.id);
-      if (!p) { q.name = `${y} recap`; await Store.putProject({ id: q.id, name: q.name, aspect: q.aspect, updated: Date.now(), thumb: ms[0].thumb, data: { ...q, media: mediaIn(q) } }); await openProject(q); }
+      if (!p) { q.name = st.name || 'Recap'; await Store.putProject({ id: q.id, name: q.name, aspect: q.aspect, updated: Date.now(), thumb: ms[0].thumb, data: { ...q, media: mediaIn(q) } }); await openProject(q); }
       const now = App.p;
       if (st.fill) fillFrame(true);
       select(null); App.player.seek(0); changed(); Busy.hide();
@@ -88,22 +88,23 @@ const Recap = {
   },
 };
 
-Sheets.recap = function recap(fromHome = false) {
-  const p = fromHome ? null : App.p; const y = SnippyRecap.yearOf();
+Sheets.recap = function recap(fromHome = false, carry = {}) {
+  const p = fromHome ? null : App.p;
   const mine = p ? [...new Set([...(p.autoPicks || []), ...p.clips.map((c) => (c.revOf ? c.revOf.mediaId : c.mediaId))])].filter((id) => { const m = Media.get(id); return m && m.kind !== 'audio' && !m.plain; }) : [];
   const song = p ? p.audio.filter((a) => !a.voice).map((a) => Media.get(a.mediaId)).find(Boolean) || null : null;
-  const lines = SnippyRecap.lines(y);
-  const st = { picks: mine, song: (p && p.autoSong && Media.get(p.autoSong)) || song, from: null, line: lines[0][1], voice: 'none', sound: null, len: 0, end: 'goodnight.', months: false, fill: true, aspect: '9:16' };
+  const st = { picks: carry.picks || mine, song: carry.song || (p && p.autoSong && Media.get(p.autoSong)) || song, from: null, of: 'year', about: SnippyRecap.about([]), line: '', name: '', voice: 'none', sound: null, len: 0, end: 'goodnight.', months: false, fill: true, aspect: '9:16' };
   if (App.player) App.player.pause();
-  openSheet(`${y} recap`, (b) => {
+  let make = () => {};
+  const occ = () => SnippyRecap.occasions(st.about).find((o) => o.id === st.of);
+  openSheet(carry.from === 'templates' ? 'Recap' : 'Auto edit', (b) => {
     const count = h('small'); const add = h('button', { class: 'song', onClick: async () => {
       const got = (await importFiles(await pickFiles($('#pickMedia')))).filter((m) => m.kind !== 'audio');
-      st.picks = [...new Set([...st.picks, ...got.map((m) => m.id)])]; show();
+      st.picks = [...new Set([...st.picks, ...got.map((m) => m.id)])]; show(); guess();
     } }, h('span', { html: icon('image', 26) }), h('span', null, h('b', null, 'Photos and videos'), count));
     const songBtn = h('button', { class: 'song' }); const kick = h('div');
     const show = () => {
       const n = st.picks.length;
-      count.textContent = n ? `${n} added \u00b7 tap to add more${n < 24 ? ' (around 35 works best, about 3 a month)' : ''}` : 'Choose your favourites from the year. Around 35 works best, about 3 a month.';
+      count.textContent = n ? `${n} added \u00b7 tap to add more${n < 24 ? ' (around 35 works best)' : ''}` : 'Choose your favourites. Around 35 works best, or about 3 a month for a year.';
       songBtn.innerHTML = ''; songBtn.append(h('span', { html: icon('music', 26) }), h('span', null, h('b', null, st.song ? st.song.name : 'Choose a song'), h('small', null, st.song ? `${fmt(st.song.duration)} \u00b7 tap to change` : 'The cuts follow its beat')));
       kick.textContent = '';
       if (st.song && st.song.duration > 20) kick.append(field('The pictures start', chips([['auto', 'Where it kicks in'], ['pick', st.from != null ? `At ${fmt(st.from)}` : 'I\u2019ll choose']], st.from == null ? 'auto' : 'pick', async (v) => {
@@ -114,7 +115,29 @@ Sheets.recap = function recap(fromHome = false) {
     };
     songBtn.addEventListener('click', async () => { const [m] = await importFiles(await pickFiles($('#pickAudio')), 'Adding your song'); if (m) { st.song = m; st.from = null; show(); } });
     show();
-    const line = h('textarea', { class: 'input', rows: '3', maxlength: '120', 'aria-label': 'Opening line' }); line.value = st.line; line.addEventListener('input', () => { st.line = line.value; });
+    const line = h('textarea', { class: 'input', rows: '3', maxlength: '120', 'aria-label': 'Opening line' }); line.addEventListener('input', () => { st.line = line.value; typed = true; });
+    line.placeholder = 'and with that,\n\u2026\ncomes to an end';
+    // The opening words follow what it's a recap of, until they're typed over.
+    let typed = false; let chosen = false; const ofBox = h('div'); const endBox = h('div');
+    const own = h('input', { class: 'input', type: 'text', maxlength: '60', value: st.end, 'aria-label': 'Closing words' }); own.addEventListener('input', () => { st.end = own.value.trim(); });
+    const drawOf = () => {
+      const o = occ();
+      if (!typed) { st.line = o.line; line.value = o.line; }
+      st.name = { year: `${st.about.year} recap`, month: st.about.month ? `${st.about.month} recap` : 'Month recap', season: `${st.about.year} season recap`, trip: 'Trip recap', party: 'Event recap', own: 'Recap' }[st.of];
+      ofBox.textContent = ''; ofBox.append(chips(SnippyRecap.occasions(st.about).map((x) => [x.id, x.name]), st.of, (v) => { chosen = true; typed = false; st.of = v; drawOf(); if (v === 'own') line.focus(); }));
+      endBox.textContent = ''; endBox.append(chips([['goodnight.', 'goodnight.'], [o.next, o.next], ['none', 'Nothing']], st.end || 'none', (v) => { st.end = v === 'none' ? '' : v; own.value = st.end; }));
+    };
+    drawOf();
+    // A year's worth or a month's? Goes by when they were taken.
+    const guess = async () => {
+      const ids = st.picks.slice(0, 120); if (!ids.length) return;
+      const ts = []; for (const id of ids) ts.push(await Media.dateOf(Media.get(id)).catch(() => null));
+      if (!ofBox.isConnected) return;
+      const was = occ().next; st.about = SnippyRecap.about(ts); if (!chosen) st.of = st.about.id;
+      if (st.end === was) { st.end = occ().next; own.value = st.end; }
+      drawOf();
+    };
+    setTimeout(guess, 50);
     const heard = h('p', { class: 'hint' });
     const say = () => { heard.textContent = st.voice === 'record' ? 'The microphone opens as soon as your recap is made.' : st.voice === 'file' && st.sound ? `Using ${st.sound.name}. Only the talking at its start is used.` : ''; heard.hidden = !heard.textContent; };
     say();
@@ -125,21 +148,23 @@ Sheets.recap = function recap(fromHome = false) {
     })); };
     drawVoices();
     const sw = (label, small, key) => { const x = h('input', { type: 'checkbox', class: 'switch', 'aria-label': label }); x.checked = st[key]; x.addEventListener('change', () => { st[key] = x.checked; }); return h('label', { class: 'switch-row' }, h('span', null, label, h('small', null, small)), x); };
-    const own = h('input', { class: 'input', type: 'text', maxlength: '60', value: st.end, 'aria-label': 'Closing words' }); own.addEventListener('input', () => { st.end = own.value.trim(); });
     const go = () => {
       if (!st.picks.length) { toast('Add your photos and videos first'); return; }
       closeSheet(true); Recap.make(st, p);
     };
-    b.append(h('p', { class: 'hint', style: { marginTop: '0' } }, 'A black screen with your line, then your year in date order, cut fast to the music, then goodnight.'),
-      add, field('Music', songBtn), kick,
-      field('Opening line', chips(lines.map(([k, t]) => [t, k === 'plain' ? `${y} comes to an end` : `The ${y} season`]), st.line, (v) => { st.line = v; line.value = v; }), line),
+    make = go;
+    if (carry.from !== 'templates') b.append(h('div', { class: 'beta-note', role: 'note' }, h('b', null, 'BETA'), h('span', null, 'Auto edit is still being worked on, so some results may need a tidy up. Undo always takes you back.')),
+      autoKind('recap', () => Sheets.autocut(fromHome, null, { picks: st.picks, song: st.song })));
+    b.append(h('p', { class: 'hint', style: { marginTop: '0' } }, 'A black screen with your words, then everything in date order, cut fast to the music, then goodnight.'),
+      field('A recap of', ofBox), add, field('Music', songBtn), kick,
+      field('Opening line', line),
       field('Voice at the start', voices, heard),
       field('Length', chips([['0', 'Everything once'], ['15', '15 s'], ['24', '24 s'], ['40', '40 s']], '0', (v) => { st.len = Number(v); })),
       h('details', { class: 'more-opts' }, h('summary', null, 'More options'),
-        field('At the end', chips(SnippyRecap.endings(y).map(([k, t]) => [t || 'none', k === 'none' ? 'Nothing' : t]), st.end || 'none', (v) => { st.end = v === 'none' ? '' : v; own.value = st.end; }), own),
-        sw('Show the month', 'Small month names as the year goes by', 'months'),
+        field('At the end', endBox, own),
+        sw('Show the month', 'Small month names as it goes along', 'months'),
         sw('Fill the screen', 'Zooms in so there\u2019s no space round wide ones', 'fill')),
       h('button', { class: 'btn primary wide', style: { marginTop: '10px' }, onClick: go }, h('span', { html: icon('recap') }), 'Make my recap'),
       p && p.clips.length ? h('p', { class: 'hint' }, 'This replaces what\u2019s on your timeline. You can undo it.') : null);
-  }, { tall: true });
+  }, { tall: true, onDone: () => make() });
 };

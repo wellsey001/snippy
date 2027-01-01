@@ -318,7 +318,7 @@ Sheets.templates = function templates() {
   openSheet('Templates', (b) => {
     const grid = h('div', { class: 'tpl-grid' });
     for (const t of VIDEO_TEMPLATES) {
-      grid.append(h('button', { class: 'tpl', 'aria-pressed': String(t.id === st.id), onClick: (e) => { if (t.recap) { Sheets.recap(); return; } st.id = t.id; for (const x of grid.children) x.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); } },
+      grid.append(h('button', { class: 'tpl', 'aria-pressed': String(t.id === st.id), onClick: (e) => { if (t.recap) { Sheets.recap(false, { from: 'templates' }); return; } st.id = t.id; for (const x of grid.children) x.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); } },
         h('span', { style: { background: t.swatch } }), h('b', null, t.name), h('small', null, t.desc)));
     }
     const title = h('input', { class: 'input', type: 'text', maxlength: '60', placeholder: 'Optional', 'aria-label': 'Title' });

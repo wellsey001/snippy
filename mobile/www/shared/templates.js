@@ -1,7 +1,7 @@
 'use strict';
 // The ready-made video styles, used by both the desktop and the phone app.
 const VIDEO_TEMPLATES = [
-  { id: 'recap', recap: true, name: 'Year recap', desc: '“And with that, the year comes to an end”, then your year in order, cut fast.', swatch: 'linear-gradient(135deg,#0b0b0f 45%,#f8fafc)',
+  { id: 'recap', recap: true, name: 'Recap', desc: '“And with that, it comes to an end”, then everything in date order, cut fast. For a year, a month or a trip.', swatch: 'linear-gradient(135deg,#0b0b0f 45%,#f8fafc)',
     bpm: 120, pattern: [1], trans: [[null, 0]], look: 'none', move: 'none', titleAnim: 'typewriter' },
   { id: 'quick', name: 'Quick cuts', desc: 'Fast and punchy: a cut on almost every beat, with flashes.', swatch: 'linear-gradient(135deg,#FF3B6B,#FFE14D)',
     bpm: 128, pattern: [2, 1, 1, 2, 1, 1, 1, 1], trans: [['flash', 0.18], [null, 0]], look: 'vivid', move: 'punch', titleAnim: 'pop' },

@@ -446,24 +446,28 @@ const Exporter = {
 
 // Saving to the phone's gallery (or downloading, in a browser).
 const Saver = {
+  // Writes a file into the app's own cache folder, a piece at a time. Gives its address.
+  async cache(blob, path, onProgress = () => {}) {
+    const FS = nativePlugin('Filesystem'); const CH = 3 * 1024 * 1024;
+    for (let i = 0; i < blob.size; i += CH) {
+      const b64 = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+        fr.onerror = () => reject(fr.error);
+        fr.readAsDataURL(blob.slice(i, i + CH));
+      });
+      if (i === 0) await FS.writeFile({ path, data: b64, directory: 'CACHE', recursive: true });
+      else await FS.appendFile({ path, data: b64, directory: 'CACHE' });
+      onProgress(Math.min(blob.size, i + CH) / blob.size);
+    }
+    return (await FS.getUri({ path, directory: 'CACHE' })).uri;
+  },
   async save(blob, name) {
     const FS = nativePlugin('Filesystem');
     const SV = nativePlugin('SnippySave');
     if (FS && SV) {
       const path = `exports/${name}`;
-      const CH = 3 * 1024 * 1024;
-      for (let i = 0; i < blob.size; i += CH) {
-        const b64 = await new Promise((resolve, reject) => {
-          const fr = new FileReader();
-          fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
-          fr.onerror = () => reject(fr.error);
-          fr.readAsDataURL(blob.slice(i, i + CH));
-        });
-        if (i === 0) await FS.writeFile({ path, data: b64, directory: 'CACHE', recursive: true });
-        else await FS.appendFile({ path, data: b64, directory: 'CACHE' });
-        Busy.update(null, `Saving… ${Math.round((Math.min(blob.size, i + CH) / blob.size) * 100)}%`);
-      }
-      const { uri } = await FS.getUri({ path, directory: 'CACHE' });
+      const uri = await this.cache(blob, path, (q) => Busy.update(null, `Saving\u2026 ${Math.round(q * 100)}%`));
       const r = await SV.saveVideo({ path: uri, name });
       return { native: true, uri: r && r.uri, file: uri, name };
     }

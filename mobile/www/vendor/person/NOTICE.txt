@@ -1,3 +1,0 @@
-MediaPipe Selfie Segmentation 0.1.1675465747, by Google (https://google.github.io/mediapipe/solutions/selfie_segmentation).
-Licensed under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
-Unchanged copies of the npm package @mediapipe/selfie_segmentation.
